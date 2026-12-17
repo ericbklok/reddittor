@@ -61,7 +61,7 @@ function mountReddittor(): void {
       // Keep <body> rendered (never display:none) so iOS Safari draws edge-to-edge into
       // the Dynamic Island / notch area and collapses its toolbar on native window scroll.
       hideStyleEl.textContent =
-        `html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; min-height: 100% !important; overflow-x: clip !important; } ` +
+        `html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; min-height: 100% !important; } ` +
         `body > *:not(#${HOST_ID}) { display: none !important; }`;
       host.style.cssText =
         'display:block;position:relative;width:100%;min-height:100dvh;z-index:2147483647;';

@@ -137,6 +137,7 @@ export function FeedView({
   const [showSearchBar, setShowSearchBar] = useState(Boolean(searchQuery));
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const [toolbarHidden, setToolbarHidden] = useState(false);
+  const [toolbarFloating, setToolbarFloating] = useState(false);
   const showSearchBarRef = useRef(showSearchBar);
   showSearchBarRef.current = showSearchBar;
   const scrollDirRef = useRef<{ lastY: number; accum: number }>({ lastY: 0, accum: 0 });
@@ -154,12 +155,18 @@ export function FeedView({
     setSearchDraft(searchQuery);
     if (!searchQuery) setShowSearchBar(false);
     setToolbarHidden(false);
+    setToolbarFloating(false);
     scrollDirRef.current = { lastY: isSplitPaneScroll ? (scrollRef.current?.scrollTop ?? 0) : window.scrollY, accum: 0 };
   }, [searchQuery, feedKey]);
 
   useEffect(() => {
-    if (showSearchBar) setToolbarHidden(false);
-  }, [showSearchBar]);
+    if (showSearchBar) {
+      setToolbarHidden(false);
+      if (!isSplitPaneScroll && window.scrollY > 120) {
+        setToolbarFloating(true);
+      }
+    }
+  }, [showSearchBar, isSplitPaneScroll]);
 
   const updateToolbarVisibility = () => {
     if (showSearchBarRef.current) {
@@ -173,10 +180,11 @@ export function FeedView({
       : Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
 
     const state = scrollDirRef.current;
-    if (currentY <= 36) {
+    if (currentY <= 110) {
       state.lastY = Math.max(0, currentY);
       state.accum = 0;
       setToolbarHidden(false);
+      setToolbarFloating(false);
       return;
     }
     // Ignore iOS Safari bottom rubber-band bounce so toolbar doesn't flash at end of feed
@@ -195,11 +203,15 @@ export function FeedView({
       state.accum += delta;
     }
 
-    if (state.accum >= 18 && currentY > 72) {
+    if (state.accum >= 18) {
       setToolbarHidden(true);
+      setToolbarFloating(false);
       state.accum = 0;
     } else if (state.accum <= -14) {
       setToolbarHidden(false);
+      if (!isSplitPaneScroll && currentY > 120) {
+        setToolbarFloating(true);
+      }
       state.accum = 0;
     }
   };
@@ -276,6 +288,7 @@ export function FeedView({
         scrollDirRef.current = { lastY: saved.scrollTop, accum: 0 };
       }
       setToolbarHidden(false);
+      setToolbarFloating(false);
     });
   };
 
@@ -292,6 +305,7 @@ export function FeedView({
     if (lastModeRef.current === isSplitPaneScroll) return;
     lastModeRef.current = isSplitPaneScroll;
     setToolbarHidden(false);
+    setToolbarFloating(false);
     if (posts.length > 0) {
       restoreSavedPosition();
     }
@@ -336,7 +350,17 @@ export function FeedView({
   return (
     <section class="rd-feed-pane" aria-label="Post Feed">
       <div class="rd-scroll" ref={scrollRef} onScroll={handleScroll}>
-        <div class={`rd-feed-sticky-top${toolbarHidden ? ' hidden' : ''}`}>
+        <div
+          class={`rd-feed-sticky-top${
+            isSplitPaneScroll
+              ? toolbarHidden
+                ? ' hidden'
+                : ''
+              : toolbarFloating
+              ? ' floating'
+              : ''
+          }`}
+        >
           <header class="rd-header">
             <button type="button" class="rd-btn ghost" onClick={onOpenSidebar} aria-label="Open Subreddits">
               ☰
