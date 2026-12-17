@@ -65,6 +65,8 @@ export function ThreadView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; locked?: 'h' | 'v' } | null>(null);
   const [dragX, setDragX] = useState(0);
+  const [headerHidden, setHeaderHidden] = useState(false);
+  const scrollDirRef = useRef<{ lastY: number; accum: number }>({ lastY: 0, accum: 0 });
 
   useEffect(() => {
     setFullPost(post);
@@ -72,6 +74,8 @@ export function ThreadView({
     setShowSearch(false);
     setSearchQuery('');
     setCollapsedIds(new Set());
+    setHeaderHidden(false);
+    scrollDirRef.current = { lastY: 0, accum: 0 };
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
 
     if (!post) {
@@ -254,6 +258,44 @@ export function ThreadView({
     }
   };
 
+  const handleThreadScroll = () => {
+    notifyScrollActivity();
+    const el = scrollRef.current;
+    if (!el) return;
+    const currentY = el.scrollTop;
+    const maxY = Math.max(0, el.scrollHeight - el.clientHeight);
+    const state = scrollDirRef.current;
+
+    if (currentY <= 36) {
+      state.lastY = Math.max(0, currentY);
+      state.accum = 0;
+      setHeaderHidden(false);
+      return;
+    }
+    if (maxY > 0 && currentY >= maxY - 2) {
+      state.lastY = currentY;
+      return;
+    }
+
+    const delta = currentY - state.lastY;
+    state.lastY = currentY;
+    if (delta === 0) return;
+
+    if ((delta > 0 && state.accum < 0) || (delta < 0 && state.accum > 0)) {
+      state.accum = delta;
+    } else {
+      state.accum += delta;
+    }
+
+    if (state.accum >= 18 && currentY > 72) {
+      setHeaderHidden(true);
+      state.accum = 0;
+    } else if (state.accum <= -14) {
+      setHeaderHidden(false);
+      state.accum = 0;
+    }
+  };
+
   return (
     <section
       class={`rd-thread-pane${activePost ? ' open' : ''}`}
@@ -275,48 +317,52 @@ export function ThreadView({
         </div>
       ) : (
         <>
-          <header class="rd-header">
-            <button type="button" class="rd-btn sm" onClick={onClose} aria-label="Back to feed">
-              ← Back
-            </button>
-            <button
-              type="button"
-              class="rd-header-title-btn"
-              onClick={() => onNavigateSubreddit(activePost.subreddit)}
-              title={`Jump to r/${activePost.subreddit}`}
-            >
-              r/{activePost.subreddit}
-            </button>
-            <button
-              type="button"
-              class={`rd-btn sm${isSaved ? ' active' : ''}`}
-              onClick={() => onToggleSavePost(activePost)}
-              title={isSaved ? 'Remove bookmark' : 'Save post locally'}
-              aria-label={isSaved ? 'Remove bookmark' : 'Save post locally'}
-            >
-              {isSaved ? '★' : '☆'}
-            </button>
-            <button
-              type="button"
-              class={`rd-btn sm${muteAll ? ' active' : ''}`}
-              onClick={onToggleMuteAll}
-              title={muteAll ? 'All videos muted (tap to unmute)' : 'Tap to mute all videos'}
-              aria-label={muteAll ? 'Unmute all videos' : 'Mute all videos'}
-            >
-              {muteAll ? '🔇' : '🔊'}
-            </button>
-            <a
-              class="rd-btn sm ghost"
-              href={`https://www.reddit.com${activePost.permalink}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open on Reddit"
-            >
-              ↗
-            </a>
-          </header>
+          <div class={`rd-thread-header-wrap${headerHidden ? ' hidden' : ''}`}>
+            <div class="rd-thread-header-inner">
+              <header class="rd-header">
+                <button type="button" class="rd-btn sm" onClick={onClose} aria-label="Back to feed">
+                  ← Back
+                </button>
+                <button
+                  type="button"
+                  class="rd-header-title-btn"
+                  onClick={() => onNavigateSubreddit(activePost.subreddit)}
+                  title={`Jump to r/${activePost.subreddit}`}
+                >
+                  r/{activePost.subreddit}
+                </button>
+                <button
+                  type="button"
+                  class={`rd-btn sm${isSaved ? ' active' : ''}`}
+                  onClick={() => onToggleSavePost(activePost)}
+                  title={isSaved ? 'Remove bookmark' : 'Save post locally'}
+                  aria-label={isSaved ? 'Remove bookmark' : 'Save post locally'}
+                >
+                  {isSaved ? '★' : '☆'}
+                </button>
+                <button
+                  type="button"
+                  class={`rd-btn sm${muteAll ? ' active' : ''}`}
+                  onClick={onToggleMuteAll}
+                  title={muteAll ? 'All videos muted (tap to unmute)' : 'Tap to mute all videos'}
+                  aria-label={muteAll ? 'Unmute all videos' : 'Mute all videos'}
+                >
+                  {muteAll ? '🔇' : '🔊'}
+                </button>
+                <a
+                  class="rd-btn sm ghost"
+                  href={`https://www.reddit.com${activePost.permalink}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open on Reddit"
+                >
+                  ↗
+                </a>
+              </header>
+            </div>
+          </div>
 
-          <div class="rd-scroll" ref={scrollRef} onScroll={notifyScrollActivity}>
+          <div class="rd-scroll" ref={scrollRef} onScroll={handleThreadScroll}>
             <article class="rd-thread-post">
               <div class="rd-post-meta">
                 <button

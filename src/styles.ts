@@ -124,6 +124,32 @@ export const APP_STYLES = `
   top: 0;
   z-index: 20;
   background: var(--bg-elevated);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.rd-feed-sticky-top.hidden {
+  transform: translateY(-100%);
+  pointer-events: none;
+}
+
+.rd-thread-header-wrap {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+  flex-shrink: 0;
+  z-index: 15;
+}
+
+.rd-thread-header-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.rd-thread-header-wrap.hidden {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .rd-main:not(.has-thread) .rd-feed-inner {
@@ -168,9 +194,6 @@ export const APP_STYLES = `
     border-right: 1px solid var(--border);
     height: 100%;
     overflow: hidden;
-  }
-  .rd-app.has-thread .rd-feed-sticky-top {
-    position: relative;
   }
   .rd-app.has-thread .rd-thread-pane {
     height: 100%;

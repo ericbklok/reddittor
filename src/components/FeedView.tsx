@@ -120,6 +120,10 @@ export function FeedView({
 
   const [showSearchBar, setShowSearchBar] = useState(Boolean(searchQuery));
   const [searchDraft, setSearchDraft] = useState(searchQuery);
+  const [toolbarHidden, setToolbarHidden] = useState(false);
+  const showSearchBarRef = useRef(showSearchBar);
+  showSearchBarRef.current = showSearchBar;
+  const scrollDirRef = useRef<{ lastY: number; accum: number }>({ lastY: 0, accum: 0 });
   const tappedImgPostRef = useRef<Post | null>(null);
   const singleImgTap = useDoubleTapGuard(() => {
     const p = tappedImgPostRef.current;
@@ -133,10 +137,60 @@ export function FeedView({
   useEffect(() => {
     setSearchDraft(searchQuery);
     if (!searchQuery) setShowSearchBar(false);
+    setToolbarHidden(false);
+    scrollDirRef.current = { lastY: isSplitPaneScroll ? (scrollRef.current?.scrollTop ?? 0) : window.scrollY, accum: 0 };
   }, [searchQuery, feedKey]);
+
+  useEffect(() => {
+    if (showSearchBar) setToolbarHidden(false);
+  }, [showSearchBar]);
+
+  const updateToolbarVisibility = () => {
+    if (showSearchBarRef.current) {
+      setToolbarHidden(false);
+      return;
+    }
+    const el = scrollRef.current;
+    const currentY = isSplitPaneScroll ? (el?.scrollTop ?? 0) : window.scrollY;
+    const maxY = isSplitPaneScroll
+      ? Math.max(0, (el?.scrollHeight ?? 0) - (el?.clientHeight ?? 0))
+      : Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+
+    const state = scrollDirRef.current;
+    if (currentY <= 36) {
+      state.lastY = Math.max(0, currentY);
+      state.accum = 0;
+      setToolbarHidden(false);
+      return;
+    }
+    // Ignore iOS Safari bottom rubber-band bounce so toolbar doesn't flash at end of feed
+    if (maxY > 0 && currentY >= maxY - 2) {
+      state.lastY = currentY;
+      return;
+    }
+
+    const delta = currentY - state.lastY;
+    state.lastY = currentY;
+    if (delta === 0) return;
+
+    if ((delta > 0 && state.accum < 0) || (delta < 0 && state.accum > 0)) {
+      state.accum = delta;
+    } else {
+      state.accum += delta;
+    }
+
+    if (state.accum >= 18 && currentY > 72) {
+      setToolbarHidden(true);
+      state.accum = 0;
+    } else if (state.accum <= -14) {
+      setToolbarHidden(false);
+      state.accum = 0;
+    }
+  };
 
   const recordScrollPosition = () => {
     notifyScrollActivity();
+    updateToolbarVisibility();
     const el = scrollRef.current;
     if (!el) return;
     if (saveTimerRef.current !== null) {
@@ -194,13 +248,18 @@ export function FeedView({
         : null;
 
       if (isSplitPaneScroll) {
-        el.scrollTop = targetCard ? targetCard.offsetTop : saved.scrollTop;
+        const nextY = targetCard ? targetCard.offsetTop : saved.scrollTop;
+        el.scrollTop = nextY;
+        scrollDirRef.current = { lastY: nextY, accum: 0 };
       } else if (targetCard) {
         const y = Math.max(0, targetCard.getBoundingClientRect().top + window.scrollY - 104);
         window.scrollTo(0, y);
+        scrollDirRef.current = { lastY: y, accum: 0 };
       } else {
         window.scrollTo(0, saved.scrollTop);
+        scrollDirRef.current = { lastY: saved.scrollTop, accum: 0 };
       }
+      setToolbarHidden(false);
     });
   };
 
@@ -216,6 +275,7 @@ export function FeedView({
   useEffect(() => {
     if (lastModeRef.current === isSplitPaneScroll) return;
     lastModeRef.current = isSplitPaneScroll;
+    setToolbarHidden(false);
     if (posts.length > 0) {
       restoreSavedPosition();
     }
@@ -259,141 +319,141 @@ export function FeedView({
 
   return (
     <section class="rd-feed-pane" aria-label="Post Feed">
-      <div class="rd-feed-sticky-top">
-        <header class="rd-header">
-        <button type="button" class="rd-btn ghost" onClick={onOpenSidebar} aria-label="Open Subreddits">
-          ☰
-        </button>
-
-        {canGoBack && (
-          <button
-            type="button"
-            class="rd-btn sm"
-            onClick={onGoBack}
-            aria-label="Go back to previous feed"
-            title="Back to previous feed"
-          >
-            ←
-          </button>
-        )}
-
-        <button
-          type="button"
-          class="rd-header-title-btn"
-          onClick={onOpenJumpBar}
-          title="Quick jump to any subreddit"
-        >
-          {title} ▾
-        </button>
-
-        {currentSubreddit && (
-          <button
-            type="button"
-            class={`rd-btn sm${isCurrentSubFollowed ? ' active' : ' primary'}`}
-            onClick={onToggleFollowCurrentSub}
-            title={isCurrentSubFollowed ? `Unfollow r/${currentSubreddit}` : `Follow r/${currentSubreddit}`}
-          >
-            {isCurrentSubFollowed ? '✓' : '+ Follow'}
-          </button>
-        )}
-
-        {!isSavedFeed && (
-          <button
-            type="button"
-            class={`rd-btn sm${showSearchBar || searchQuery ? ' active' : ''}`}
-            onClick={() => {
-              if (showSearchBar && searchQuery) {
-                onSearchSubmit('');
-                setSearchDraft('');
-                setShowSearchBar(false);
-              } else {
-                setShowSearchBar((v) => !v);
-              }
-            }}
-            title="Search posts"
-            aria-label="Search posts"
-          >
-            🔍
-          </button>
-        )}
-
-        {!isSavedFeed && (
-          <button
-            type="button"
-            class={`rd-btn sm${hideRead ? ' active' : ''}`}
-            onClick={onToggleHideRead}
-            title={hideRead ? 'Showing unread only (tap to show all)' : 'Hide already-read posts'}
-            aria-label="Toggle hide read posts"
-          >
-            👁
-          </button>
-        )}
-
-        <button
-          type="button"
-          class={`rd-btn sm${muteAll ? ' active' : ''}`}
-          onClick={onToggleMuteAll}
-          title={muteAll ? 'All videos muted (tap to unmute)' : 'Tap to mute all videos'}
-          aria-label={muteAll ? 'Unmute all videos' : 'Mute all videos'}
-        >
-          {muteAll ? '🔇' : '🔊'}
-        </button>
-
-        {!isSavedFeed && (
-          <button type="button" class="rd-btn sm" onClick={onRefresh} disabled={loading} title="Refresh feed">
-            ↻
-          </button>
-        )}
-      </header>
-
-      {showSearchBar && !isSavedFeed && (
-        <form
-          onSubmit={handleSearchForm}
-          style="display: flex; gap: 6px; padding: 8px 12px; background: var(--bg-elevated); border-bottom: 1px solid var(--border);"
-        >
-          <input
-            type="search"
-            class="rd-input"
-            placeholder={currentSubreddit ? `Search in r/${currentSubreddit}…` : 'Search all of Reddit…'}
-            value={searchDraft}
-            onInput={(e) => setSearchDraft((e.target as HTMLInputElement).value)}
-          />
-          <button type="submit" class="rd-btn sm primary">
-            Search
-          </button>
-          {searchQuery && (
-            <button
-              type="button"
-              class="rd-btn sm"
-              onClick={() => {
-                setSearchDraft('');
-                onSearchSubmit('');
-                setShowSearchBar(false);
-              }}
-            >
-              Clear
-            </button>
-          )}
-        </form>
-      )}
-
-      {!isSavedFeed && !searchQuery && (
-        <div class="rd-sort-bar" role="tablist" aria-label="Sort posts">
-          {sortOptions.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              class={`rd-pill${sort === opt.value ? ' active' : ''}`}
-              onClick={() => onChangeSort(opt.value)}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      )}
-      </div>
-
       <div class="rd-scroll" ref={scrollRef} onScroll={handleScroll}>
+        <div class={`rd-feed-sticky-top${toolbarHidden ? ' hidden' : ''}`}>
+          <header class="rd-header">
+            <button type="button" class="rd-btn ghost" onClick={onOpenSidebar} aria-label="Open Subreddits">
+              ☰
+            </button>
+
+            {canGoBack && (
+              <button
+                type="button"
+                class="rd-btn sm"
+                onClick={onGoBack}
+                aria-label="Go back to previous feed"
+                title="Back to previous feed"
+              >
+                ←
+              </button>
+            )}
+
+            <button
+              type="button"
+              class="rd-header-title-btn"
+              onClick={onOpenJumpBar}
+              title="Quick jump to any subreddit"
+            >
+              {title} ▾
+            </button>
+
+            {currentSubreddit && (
+              <button
+                type="button"
+                class={`rd-btn sm${isCurrentSubFollowed ? ' active' : ' primary'}`}
+                onClick={onToggleFollowCurrentSub}
+                title={isCurrentSubFollowed ? `Unfollow r/${currentSubreddit}` : `Follow r/${currentSubreddit}`}
+              >
+                {isCurrentSubFollowed ? '✓' : '+ Follow'}
+              </button>
+            )}
+
+            {!isSavedFeed && (
+              <button
+                type="button"
+                class={`rd-btn sm${showSearchBar || searchQuery ? ' active' : ''}`}
+                onClick={() => {
+                  if (showSearchBar && searchQuery) {
+                    onSearchSubmit('');
+                    setSearchDraft('');
+                    setShowSearchBar(false);
+                  } else {
+                    setShowSearchBar((v) => !v);
+                  }
+                }}
+                title="Search posts"
+                aria-label="Search posts"
+              >
+                🔍
+              </button>
+            )}
+
+            {!isSavedFeed && (
+              <button
+                type="button"
+                class={`rd-btn sm${hideRead ? ' active' : ''}`}
+                onClick={onToggleHideRead}
+                title={hideRead ? 'Showing unread only (tap to show all)' : 'Hide already-read posts'}
+                aria-label="Toggle hide read posts"
+              >
+                👁
+              </button>
+            )}
+
+            <button
+              type="button"
+              class={`rd-btn sm${muteAll ? ' active' : ''}`}
+              onClick={onToggleMuteAll}
+              title={muteAll ? 'All videos muted (tap to unmute)' : 'Tap to mute all videos'}
+              aria-label={muteAll ? 'Unmute all videos' : 'Mute all videos'}
+            >
+              {muteAll ? '🔇' : '🔊'}
+            </button>
+
+            {!isSavedFeed && (
+              <button type="button" class="rd-btn sm" onClick={onRefresh} disabled={loading} title="Refresh feed">
+                ↻
+              </button>
+            )}
+          </header>
+
+          {showSearchBar && !isSavedFeed && (
+            <form
+              onSubmit={handleSearchForm}
+              style="display: flex; gap: 6px; padding: 8px 12px; background: var(--bg-elevated); border-bottom: 1px solid var(--border);"
+            >
+              <input
+                type="search"
+                class="rd-input"
+                placeholder={currentSubreddit ? `Search in r/${currentSubreddit}…` : 'Search all of Reddit…'}
+                value={searchDraft}
+                onInput={(e) => setSearchDraft((e.target as HTMLInputElement).value)}
+              />
+              <button type="submit" class="rd-btn sm primary">
+                Search
+              </button>
+              {searchQuery && (
+                <button
+                  type="button"
+                  class="rd-btn sm"
+                  onClick={() => {
+                    setSearchDraft('');
+                    onSearchSubmit('');
+                    setShowSearchBar(false);
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+            </form>
+          )}
+
+          {!isSavedFeed && !searchQuery && (
+            <div class="rd-sort-bar" role="tablist" aria-label="Sort posts">
+              {sortOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  class={`rd-pill${sort === opt.value ? ' active' : ''}`}
+                  onClick={() => onChangeSort(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div class="rd-feed-inner">
           {loading && visiblePosts.length === 0 && (
             <div class="rd-state">
