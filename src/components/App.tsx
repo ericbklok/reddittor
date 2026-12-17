@@ -440,6 +440,34 @@ export function App({ onViewOriginalReddit }: AppProps) {
 
   const resolvedTheme = resolveTheme(prefs.theme);
 
+  // Sync Safari's status bar / notch / Dynamic Island color with the active theme
+  useEffect(() => {
+    const themeColor =
+      resolvedTheme === 'amoled'
+        ? '#000000'
+        : resolvedTheme === 'light'
+        ? '#ffffff'
+        : '#0f1115';
+    const pageBg =
+      resolvedTheme === 'amoled'
+        ? '#000000'
+        : resolvedTheme === 'light'
+        ? '#f4f5f7'
+        : '#0f1115';
+
+    document.documentElement.style.backgroundColor = pageBg;
+    document.documentElement.style.colorScheme = resolvedTheme === 'light' ? 'light' : 'dark';
+
+    const head = document.head || document.documentElement;
+    if (head) {
+      document.querySelectorAll('meta[name="theme-color"]').forEach((el) => el.remove());
+      const meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      meta.content = themeColor;
+      head.appendChild(meta);
+    }
+  }, [resolvedTheme]);
+
   return (
     <div
       class={`rd-app${selectedPost ? ' has-thread' : ''}`}

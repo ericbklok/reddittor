@@ -5,8 +5,28 @@ import { APP_STYLES } from './styles';
 const HOST_ID = 'reddittor-shadow-host';
 const HIDE_STYLE_ID = 'reddittor-page-hide-style';
 
+function ensureEdgeToEdgeViewport(): void {
+  const head = document.head || document.documentElement;
+  if (!head) return;
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = 'viewport';
+    meta.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
+    head.appendChild(meta);
+    return;
+  }
+  const content = meta.getAttribute('content') || 'width=device-width, initial-scale=1';
+  if (!/viewport-fit\s*=\s*cover/i.test(content)) {
+    const cleaned = content.replace(/,?\s*viewport-fit\s*=\s*[^,]*/gi, '').trim();
+    meta.setAttribute('content', cleaned ? `${cleaned}, viewport-fit=cover` : 'width=device-width, initial-scale=1, viewport-fit=cover');
+  }
+}
+
 function mountReddittor(): void {
   if (document.getElementById(HOST_ID)) return;
+
+  ensureEdgeToEdgeViewport();
 
   const hideStyleEl = document.createElement('style');
   hideStyleEl.id = HIDE_STYLE_ID;
@@ -28,10 +48,11 @@ function mountReddittor(): void {
 
   const applyHostMode = (active: boolean) => {
     if (active) {
+      ensureEdgeToEdgeViewport();
       // Hide Reddit's underlying body so the document height matches Reddittor's feed,
       // allowing native window scrolling to auto-collapse iOS/iPadOS Safari's toolbar.
       hideStyleEl.textContent =
-        'body { display: none !important; } html { margin: 0 !important; padding: 0 !important; background: #0f1115 !important; }';
+        'body { display: none !important; } html { margin: 0 !important; padding: 0 !important; }';
       host.style.cssText =
         'display:block;position:relative;width:100%;min-height:100dvh;z-index:2147483647;';
       document.querySelectorAll('video').forEach((v) => {
