@@ -32,9 +32,15 @@ export function MediaPlayer({
   const [isPaused, setIsPaused] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [localMuted, setLocalMuted] = useState<boolean | null>(null);
 
   const isGif = Boolean(post.isGif);
-  const effectiveMuted = isGif || muteAll;
+  const effectiveMuted = isGif ? true : localMuted !== null ? localMuted : muteAll;
+
+  // Reset per-video override whenever the global Mute All toggle changes
+  useEffect(() => {
+    setLocalMuted(null);
+  }, [muteAll]);
 
   const videoTap = useTapGuard((e) => {
     e.stopPropagation();
@@ -50,7 +56,7 @@ export function MediaPlayer({
     }
   });
 
-  // Immediately sync muted state on mounted video elements when Mute All toggles
+  // Immediately sync muted state on mounted video elements
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
@@ -169,6 +175,21 @@ export function MediaPlayer({
     }
   };
 
+  const handleToggleMute = (e: MouseEvent) => {
+    e.stopPropagation();
+    if (isGif) return;
+    const nextMuted = !effectiveMuted;
+    setLocalMuted(nextMuted);
+    const el = videoRef.current;
+    if (el) {
+      el.muted = nextMuted;
+      if (!nextMuted && el.paused) {
+        userPausedRef.current = false;
+        void el.play().catch(() => {});
+      }
+    }
+  };
+
   return (
     <div
       class={`rd-video-shell${inThread ? ' in-thread' : ''}`}
@@ -223,6 +244,19 @@ export function MediaPlayer({
           {post.videoUrl && <source src={post.videoUrl} type="video/mp4" />}
         </video>
 
+        {!isGif && !showTimeline && !showControls && (
+          <button
+            type="button"
+            class="rd-media-expand-btn"
+            style="right: 48px;"
+            onClick={handleToggleMute}
+            title={effectiveMuted ? 'Unmute video' : 'Mute video'}
+            aria-label={effectiveMuted ? 'Unmute video' : 'Mute video'}
+          >
+            {effectiveMuted ? '🔇' : '🔊'}
+          </button>
+        )}
+
         <button
           type="button"
           class="rd-media-expand-btn"
@@ -264,6 +298,17 @@ export function MediaPlayer({
             {formatVideoTime(currentTime)}
             {duration > 0 ? ` / ${formatVideoTime(duration)}` : ''}
           </span>
+          {!isGif && (
+            <button
+              type="button"
+              class="rd-timeline-play"
+              onClick={handleToggleMute}
+              title={effectiveMuted ? 'Unmute video' : 'Mute video'}
+              aria-label={effectiveMuted ? 'Unmute video' : 'Mute video'}
+            >
+              {effectiveMuted ? '🔇' : '🔊'}
+            </button>
+          )}
         </div>
       )}
     </div>

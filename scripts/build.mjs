@@ -100,7 +100,7 @@ const landingHtml = `<!doctype html>
         <li>Enable it in <strong>Settings → Safari → Extensions → Userscripts</strong> and allow it on <code>reddit.com</code>.</li>
         <li>Tap the button below in Safari, then tap the <strong>Userscripts</strong> extension icon and choose <strong>Tap to install</strong>:</li>
       </ol>
-      <a class="btn" href="./reddittor.user.js">Install reddittor.user.js (v${pkg.version})</a>
+      <a class="btn" href="./reddittor.user.js?v=${pkg.version}">Install / Update reddittor.user.js (v${pkg.version})</a>
     </div>
 
     <div class="card">
