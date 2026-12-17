@@ -10,6 +10,7 @@ import { fetchMoreComments, fetchThread } from '../fetcher';
 import type { CommentNode, CommentSort, MoreCommentsStub, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
 import { extractSubredditFromHref } from '../utils/links';
+import { useTapGuard } from '../utils/touch';
 import { CommentItem } from './CommentItem';
 import { GalleryCarousel } from './GalleryCarousel';
 import { MediaPlayer } from './MediaPlayer';
@@ -232,6 +233,13 @@ export function ThreadView({
 
   const activePost = fullPost ?? post;
 
+  const threadImgTap = useTapGuard((e) => {
+    e.stopPropagation();
+    if (activePost && activePost.mediaUrls.length > 0) {
+      onOpenLightbox(activePost.mediaUrls, 0, activePost.title);
+    }
+  });
+
   // Intercept clicks on any r/subreddit link inside post body or comments
   const handleContentLinkClick = (e: MouseEvent) => {
     const target = e.target as HTMLElement | null;
@@ -354,7 +362,9 @@ export function ThreadView({
                         alt=""
                         loading="lazy"
                         style="cursor: zoom-in;"
-                        onClick={() => onOpenLightbox(activePost.mediaUrls, 0, activePost.title)}
+                        onTouchStart={threadImgTap.onTouchStart}
+                        onTouchMove={threadImgTap.onTouchMove}
+                        onClick={threadImgTap.onClick}
                       />
                     </div>
                   )}

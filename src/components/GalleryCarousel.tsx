@@ -1,4 +1,5 @@
 import { useRef, useState } from 'preact/hooks';
+import { useTapGuard } from '../utils/touch';
 
 export interface GalleryCarouselProps {
   images: string[];
@@ -15,6 +16,12 @@ export function GalleryCarousel({
 }: GalleryCarouselProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
+  const tappedIndexRef = useRef(0);
+
+  const imgTap = useTapGuard((e) => {
+    e.stopPropagation();
+    onOpenLightbox(images, tappedIndexRef.current, title);
+  });
 
   if (images.length === 0) return null;
 
@@ -47,7 +54,15 @@ export function GalleryCarousel({
               src={url}
               alt=""
               loading={idx <= 1 ? 'eager' : 'lazy'}
-              onClick={() => onOpenLightbox(images, idx, title)}
+              onTouchStart={(e) => {
+                tappedIndexRef.current = idx;
+                imgTap.onTouchStart(e);
+              }}
+              onTouchMove={imgTap.onTouchMove}
+              onClick={(e) => {
+                tappedIndexRef.current = idx;
+                imgTap.onClick(e);
+              }}
             />
           </div>
         ))}

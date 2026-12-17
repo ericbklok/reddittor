@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { loadScrollBookmarks, saveScrollBookmark } from '../storage';
 import type { DensityMode, FeedSort, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
+import { useTapGuard } from '../utils/touch';
 import { GalleryCarousel } from './GalleryCarousel';
 import { MediaPlayer } from './MediaPlayer';
 
@@ -114,6 +115,12 @@ export function FeedView({
 
   const [showSearchBar, setShowSearchBar] = useState(Boolean(searchQuery));
   const [searchDraft, setSearchDraft] = useState(searchQuery);
+  const tappedImgPostRef = useRef<Post | null>(null);
+  const singleImgTap = useTapGuard((e) => {
+    e.stopPropagation();
+    const p = tappedImgPostRef.current;
+    if (p) onOpenLightbox(p.mediaUrls, 0, p.title);
+  });
 
   useEffect(() => {
     setSearchDraft(searchQuery);
@@ -436,9 +443,14 @@ export function FeedView({
                   {!isCompact && !hasPlayableVideo && post.mediaUrls.length === 1 && heroUrl && (
                     <div
                       class="rd-card-media"
+                      onTouchStart={(e) => {
+                        tappedImgPostRef.current = post;
+                        singleImgTap.onTouchStart(e);
+                      }}
+                      onTouchMove={singleImgTap.onTouchMove}
                       onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenLightbox(post.mediaUrls, 0, post.title);
+                        tappedImgPostRef.current = post;
+                        singleImgTap.onClick(e);
                       }}
                     >
                       <img

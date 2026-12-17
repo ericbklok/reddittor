@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Post } from '../types';
+import { useTapGuard } from '../utils/touch';
 
 export interface MediaPlayerProps {
   post: Post;
@@ -22,6 +23,20 @@ export function MediaPlayer({
 
   const isGif = Boolean(post.isGif);
   const effectiveMuted = isGif || muteAll;
+
+  const videoTap = useTapGuard((e) => {
+    e.stopPropagation();
+    const el = videoRef.current;
+    if (!showControls) {
+      setShowControls(true);
+      if (el && el.paused) {
+        el.muted = effectiveMuted;
+        void el.play().catch(() => {});
+      }
+    } else {
+      setShowControls(false);
+    }
+  });
 
   // Immediately sync muted state on mounted video elements when Mute All toggles
   useEffect(() => {
@@ -92,20 +107,6 @@ export function MediaPlayer({
   const hasSources = Boolean(post.videoHlsUrl || post.videoUrl);
   if (!hasSources) return null;
 
-  const handleVideoTap = (e: MouseEvent) => {
-    e.stopPropagation();
-    const el = videoRef.current;
-    if (!showControls) {
-      setShowControls(true);
-      if (el && el.paused) {
-        el.muted = effectiveMuted;
-        void el.play().catch(() => {});
-      }
-    } else {
-      setShowControls(false);
-    }
-  };
-
   return (
     <div
       class={inThread ? 'rd-thread-video-wrap' : 'rd-card-media'}
@@ -121,7 +122,9 @@ export function MediaPlayer({
         muted={effectiveMuted}
         loop={isGif}
         preload="metadata"
-        onClick={handleVideoTap}
+        onTouchStart={videoTap.onTouchStart}
+        onTouchMove={videoTap.onTouchMove}
+        onClick={videoTap.onClick}
         onPause={() => {
           setIsPaused(true);
           if (programmaticPauseRef.current) {
