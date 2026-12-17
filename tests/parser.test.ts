@@ -3,6 +3,21 @@ import { buildFeedUrl, buildJsonFeedUrl } from '../src/fetcher';
 import { parseJsonFeedListing, parseJsonThreadResponse } from '../src/jsonParser';
 import { findFeedPartialUrls, parseHtml, parsePostsFromDocument, parseThreadFromDocument } from '../src/parser';
 import { sanitizeRedditHtml } from '../src/sanitize';
+import { parseSubredditListInput } from '../src/storage';
+
+describe('parseSubredditListInput', () => {
+  it('parses newline/comma lists, r/ prefixes, multireddit URLs, and JSON backups', () => {
+    expect(parseSubredditListInput('r/apple, ios\nipad + https://www.reddit.com/r/swift/')).toEqual([
+      'apple',
+      'ios',
+      'ipad',
+      'swift',
+    ]);
+    expect(
+      parseSubredditListInput(JSON.stringify({ preferences: { followedSubreddits: ['apple', 'mac'] } }))
+    ).toEqual(['apple', 'mac']);
+  });
+});
 
 describe('buildFeedUrl & buildJsonFeedUrl', () => {
   it('builds account Home feed URLs including Best and Top time ranges', () => {

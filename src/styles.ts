@@ -380,8 +380,9 @@ export const APP_STYLES = `
 
 .rd-post-card {
   display: flex;
-  gap: 10px;
-  padding: 12px 14px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   cursor: pointer;
@@ -398,7 +399,9 @@ export const APP_STYLES = `
   color: var(--text-muted);
 }
 .rd-post-card.compact {
-  padding: 9px 14px;
+  flex-direction: row;
+  gap: 10px;
+  padding: 10px 14px;
 }
 .rd-post-main {
   flex: 1;
@@ -409,7 +412,7 @@ export const APP_STYLES = `
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-muted);
   margin-bottom: 4px;
 }
@@ -418,18 +421,52 @@ export const APP_STYLES = `
   color: var(--text);
 }
 .rd-post-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text);
   margin: 0 0 6px;
   line-height: 1.35;
   word-break: break-word;
 }
+.rd-post-card.compact .rd-post-title {
+  font-size: 15px;
+}
+.rd-card-media {
+  position: relative;
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #08090c;
+  border: 1px solid var(--border);
+  margin: 2px 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rd-card-img {
+  width: 100%;
+  max-height: 520px;
+  object-fit: contain;
+  display: block;
+}
+.rd-media-pill {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
 .rd-post-stats {
   display: flex;
   align-items: center;
-  gap: 12px;
-  font-size: 12px;
+  gap: 14px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 .rd-thumb {

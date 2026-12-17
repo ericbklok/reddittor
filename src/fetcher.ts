@@ -295,3 +295,69 @@ export async function fetchMoreComments(
   const { comments, topLevelMoreStubs } = parseCommentsFromDocument(doc, opAuthor);
   return { comments, moreStubs: topLevelMoreStubs };
 }
+
+/**
+ * Fetch the logged-in Safari user's subscribed subreddits directly from Reddit
+ * (same-origin JSON with HTML fallback; no API key required).
+ */
+export async function fetchSubscribedSubreddits(signal?: AbortSignal): Promise<string[]> {
+  const subs: string[] = [];
+  const seen = new Set<string>();
+
+  const addSub = (raw?: string | null) => {
+    if (!raw) return;
+    const name = raw.trim().replace(/^\/?r\//i, '').replace(/\/+$/, '');
+    if (!name || !/^[A-Za-z0-9_]{2,21}$/.test(name)) return;
+    if (name.toLowerCase().startsWith('u_')) return; // skip user profile follows
+    const key = name.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      subs.push(name);
+    }
+  };
+
+  // Tier 1: Same-origin JSON /subreddits/mine/subscriber.json (paginated up to 500)
+  let after: string | null = null;
+  for (let page = 0; page < 5; page++) {
+    const qs = new URLSearchParams({ limit: '100', raw_json: '1' });
+    if (after) qs.set('after', after);
+    const res = await fetchJsonSafe(`/subreddits/mine/subscriber.json?${qs.toString()}`, signal);
+    if (!res.ok || !res.data) break;
+    const listing = res.data as {
+      data?: {
+        after?: string | null;
+        children?: Array<{ data?: { display_name?: string; subreddit_type?: string } }>;
+      };
+    };
+    const children = listing.data?.children;
+    if (!Array.isArray(children) || children.length === 0) break;
+    for (const child of children) {
+      if (child.data?.subreddit_type === 'user') continue;
+      addSub(child.data?.display_name);
+    }
+    after = typeof listing.data?.after === 'string' && listing.data.after ? listing.data.after : null;
+    if (!after) break;
+  }
+
+  if (subs.length > 0) {
+    return subs.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  }
+
+  // Tier 2: Fallback to Shreddit left-nav communities partial or /subreddits/mine/ HTML
+  for (const url of ['/svc/shreddit/left-nav-communities-section', '/subreddits/mine/']) {
+    try {
+      const { doc } = await fetchHtmlDocument(url, signal);
+      const links = doc.querySelectorAll('a[href^="/r/"]');
+      for (const a of Array.from(links)) {
+        const href = a.getAttribute('href') || '';
+        const match = href.match(/^\/r\/([A-Za-z0-9_]+)\/?$/i);
+        if (match && match[1]) addSub(match[1]);
+      }
+      if (subs.length > 0) break;
+    } catch {
+      // try next fallback
+    }
+  }
+
+  return subs.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+}

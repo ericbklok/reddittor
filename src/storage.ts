@@ -134,3 +134,35 @@ export function importSettingsJson(jsonText: string): UserPreferences | null {
     return null;
   }
 }
+
+/**
+ * Parse a user-pasted subreddit list from plain text (newline, comma, space, or `+` separated),
+ * Reddit URLs (e.g. `https://www.reddit.com/r/apple+ios/`), or JSON backup.
+ */
+export function parseSubredditListInput(rawText: string): string[] {
+  const trimmed = rawText.trim();
+  if (!trimmed) return [];
+
+  // Try JSON format first
+  const fromJson = importSettingsJson(trimmed);
+  if (fromJson && fromJson.followedSubreddits.length > 0) {
+    return fromJson.followedSubreddits;
+  }
+
+  // Extract from reddit.com/r/... URLs or plain tokens separated by whitespace, commas, or '+'
+  const cleaned = trimmed.replace(/https?:\/\/(?:www\.|old\.)?reddit\.com\/r\//gi, '');
+  const tokens = cleaned.split(/[\s,+;]+/);
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  for (const token of tokens) {
+    const firstSegment = token.replace(/^\/?r\//i, '').split('/')[0] ?? '';
+    const normalized = normalizeSubredditName(firstSegment);
+    if (normalized && !seen.has(normalized.toLowerCase())) {
+      seen.add(normalized.toLowerCase());
+      result.push(normalized);
+    }
+  }
+
+  return result;
+}

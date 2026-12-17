@@ -1,10 +1,16 @@
 import { useState } from 'preact/hooks';
-import { exportSettingsJson, importSettingsJson, normalizeSubredditName } from '../storage';
+import { fetchSubscribedSubreddits } from '../fetcher';
+import {
+  exportSettingsJson,
+  importSettingsJson,
+  normalizeSubredditName,
+  parseSubredditListInput,
+} from '../storage';
 import type { DensityMode, ThemeMode, UserPreferences } from '../types';
 
 export interface SubredditSidebarProps {
   isOpen: boolean;
-  selectedFeed: string; // "__ALL__" or subreddit name
+  selectedFeed: string; // "__HOME__", "__ALL__", or subreddit name
   prefs: UserPreferences;
   onSelectFeed: (feed: string) => void;
   onAddSubreddit: (sub: string) => void;
@@ -27,6 +33,8 @@ export function SubredditSidebar({
 }: SubredditSidebarProps) {
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [syncingSubs, setSyncingSubs] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [showBackupModal, setShowBackupModal] = useState(false);
   const [backupText, setBackupText] = useState('');
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
@@ -43,20 +51,67 @@ export function SubredditSidebar({
     setInput('');
   };
 
+  const handleImportFromReddit = async () => {
+    setSyncingSubs(true);
+    setSyncStatus(null);
+    try {
+      const subs = await fetchSubscribedSubreddits();
+      if (subs.length === 0) {
+        setSyncStatus('No subscribed subreddits found (make sure you are logged into Reddit in Safari).');
+        return;
+      }
+      const existingLower = new Set(prefs.followedSubreddits.map((s) => s.toLowerCase()));
+      const merged = [
+        ...prefs.followedSubreddits,
+        ...subs.filter((s) => !existingLower.has(s.toLowerCase())),
+      ];
+      const addedCount = merged.length - prefs.followedSubreddits.length;
+      onUpdatePrefs({ ...prefs, followedSubreddits: merged });
+      setSyncStatus(
+        addedCount > 0
+          ? `Imported ${addedCount} new subreddit${addedCount === 1 ? '' : 's'} (${subs.length} total in account).`
+          : `All ${subs.length} account subreddits are already in your list.`
+      );
+    } catch {
+      setSyncStatus('Could not fetch Reddit subscriptions.');
+    } finally {
+      setSyncingSubs(false);
+    }
+  };
+
   const openBackup = () => {
     setBackupText(exportSettingsJson(prefs));
     setBackupMsg(null);
     setShowBackupModal(true);
   };
 
-  const handleImport = () => {
-    const imported = importSettingsJson(backupText);
-    if (!imported) {
-      setBackupMsg('Invalid JSON format.');
+  const handleImport = (mode: 'merge' | 'replace') => {
+    const fullJson = importSettingsJson(backupText);
+    if (fullJson && mode === 'replace') {
+      onUpdatePrefs(fullJson);
+      setBackupMsg(`Replaced with ${fullJson.followedSubreddits.length} subreddits!`);
+      setTimeout(() => setShowBackupModal(false), 600);
       return;
     }
-    onUpdatePrefs(imported);
-    setBackupMsg('Imported successfully!');
+
+    const parsedSubs = parseSubredditListInput(backupText);
+    if (parsedSubs.length === 0) {
+      setBackupMsg('No valid subreddit names found. Paste JSON, a list (one per line or comma-separated), or a reddit.com/r/sub1+sub2 URL.');
+      return;
+    }
+
+    if (mode === 'replace') {
+      onUpdatePrefs({ ...prefs, followedSubreddits: parsedSubs });
+      setBackupMsg(`Replaced with ${parsedSubs.length} subreddits!`);
+    } else {
+      const existingLower = new Set(prefs.followedSubreddits.map((s) => s.toLowerCase()));
+      const merged = [
+        ...prefs.followedSubreddits,
+        ...parsedSubs.filter((s) => !existingLower.has(s.toLowerCase())),
+      ];
+      onUpdatePrefs({ ...prefs, followedSubreddits: merged });
+      setBackupMsg(`Added ${merged.length - prefs.followedSubreddits.length} new subreddits!`);
+    }
     setTimeout(() => setShowBackupModal(false), 600);
   };
 
@@ -74,7 +129,10 @@ export function SubredditSidebar({
       {isOpen && <div class="rd-backdrop" onClick={onCloseMobile} />}
       <aside class={`rd-sidebar${isOpen ? ' open' : ''}`} aria-label="Followed Subreddits">
         <div class="rd-sidebar-header">
-          <span class="rd-logo">reddittor</span>
+          <div style="display: flex; align-items: baseline; gap: 6px;">
+            <span class="rd-logo">reddittor</span>
+            <span style="font-size: 11px; color: var(--text-dim);">v0.3.0</span>
+          </div>
           <div style="display: flex; gap: 6px; align-items: center;">
             <button type="button" class="rd-btn sm ghost" onClick={onViewOriginalReddit} title="Temporarily view standard Reddit">
               Original
@@ -150,6 +208,18 @@ export function SubredditSidebar({
         </div>
 
         <div class="rd-sidebar-footer">
+          <button
+            type="button"
+            class="rd-btn sm primary"
+            disabled={syncingSubs}
+            onClick={() => void handleImportFromReddit()}
+          >
+            {syncingSubs ? 'Importing…' : '↓ Import My Reddit Subreddits'}
+          </button>
+          {syncStatus && (
+            <div style="font-size: 12px; color: var(--op-text); line-height: 1.35;">{syncStatus}</div>
+          )}
+
           <div class="rd-row">
             <span>Theme</span>
             <select
@@ -166,7 +236,7 @@ export function SubredditSidebar({
             </select>
           </div>
           <div class="rd-row">
-            <span>Density</span>
+            <span>Card View</span>
             <select
               class="rd-select"
               value={prefs.density}
@@ -174,7 +244,7 @@ export function SubredditSidebar({
                 onUpdatePrefs({ ...prefs, density: (e.target as HTMLSelectElement).value as DensityMode })
               }
             >
-              <option value="comfortable">Comfortable</option>
+              <option value="comfortable">Large Pictures</option>
               <option value="compact">Compact</option>
             </select>
           </div>
@@ -189,7 +259,7 @@ export function SubredditSidebar({
             />
           </label>
           <button type="button" class="rd-btn sm" onClick={openBackup}>
-            Export / Import Subreddits
+            Export / Import List
           </button>
         </div>
       </aside>
@@ -198,13 +268,13 @@ export function SubredditSidebar({
         <div class="rd-modal-overlay" onClick={() => setShowBackupModal(false)}>
           <div class="rd-modal" onClick={(e) => e.stopPropagation()}>
             <div class="rd-row">
-              <strong>Export / Import Settings</strong>
+              <strong>Export / Import Subreddits</strong>
               <button type="button" class="rd-btn sm ghost" onClick={() => setShowBackupModal(false)}>
                 ×
               </button>
             </div>
             <div style="font-size: 13px; color: var(--text-muted);">
-              Copy this JSON to transfer your followed subreddits between iPhone and iPad, or paste a backup below and tap Import.
+              Copy this JSON to transfer between iPhone &amp; iPad, or paste a list of subreddits (JSON, comma/newline-separated, or a <code>reddit.com/r/sub1+sub2</code> URL).
             </div>
             <textarea
               class="rd-textarea"
@@ -214,11 +284,16 @@ export function SubredditSidebar({
             {backupMsg && <div style="font-size: 13px; color: var(--op-text);">{backupMsg}</div>}
             <div class="rd-row">
               <button type="button" class="rd-btn sm" onClick={handleCopy}>
-                Copy JSON
+                Copy
               </button>
-              <button type="button" class="rd-btn sm primary" onClick={handleImport}>
-                Import JSON
-              </button>
+              <div style="display: flex; gap: 6px;">
+                <button type="button" class="rd-btn sm" onClick={() => handleImport('merge')}>
+                  Merge
+                </button>
+                <button type="button" class="rd-btn sm primary" onClick={() => handleImport('replace')}>
+                  Replace
+                </button>
+              </div>
             </div>
           </div>
         </div>

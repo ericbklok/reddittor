@@ -200,12 +200,15 @@ export function FeedView({
           {posts.map((post) => {
             const isRead = readPostIds.has(post.id);
             const isSelected = selectedPostId === post.id;
+            const heroUrl = post.mediaUrls[0] || post.videoPosterUrl || post.thumbnailUrl;
+            const isCompact = density === 'compact';
+
             return (
               <article
                 key={post.id}
                 data-post-id={post.id}
                 class={`rd-post-card${isRead ? ' read' : ''}${isSelected ? ' selected' : ''}${
-                  density === 'compact' ? ' compact' : ''
+                  isCompact ? ' compact' : ''
                 }`}
                 onClick={() => onSelectPost(post)}
               >
@@ -219,14 +222,28 @@ export function FeedView({
                     {post.flair && <span class="rd-badge">{post.flair}</span>}
                   </div>
                   <h3 class="rd-post-title">{post.title}</h3>
+
+                  {!isCompact && heroUrl && (
+                    <div class="rd-card-media">
+                      <img class="rd-card-img" src={heroUrl} alt="" loading="lazy" />
+                      {post.mediaUrls.length > 1 && (
+                        <span class="rd-media-pill">🖼 {post.mediaUrls.length} photos</span>
+                      )}
+                      {post.postType === 'video' && (
+                        <span class="rd-media-pill">▶ Video</span>
+                      )}
+                    </div>
+                  )}
+
                   <div class="rd-post-stats">
                     <span>▲ {formatScore(post.score)}</span>
                     <span>💬 {post.commentCount ?? '•'}</span>
                     {post.domain && !post.domain.includes('reddit.com') && <span>{post.domain}</span>}
                   </div>
                 </div>
-                {post.thumbnailUrl && density !== 'compact' && (
-                  <img class="rd-thumb" src={post.thumbnailUrl} alt="" loading="lazy" />
+
+                {isCompact && heroUrl && (
+                  <img class="rd-thumb" src={heroUrl} alt="" loading="lazy" />
                 )}
               </article>
             );
