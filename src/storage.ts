@@ -15,6 +15,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   density: 'comfortable',
   imageMaxHeight: 420,
   muteAll: true,
+  autoPlayVideos: true,
   hideAutoMod: false,
   hideNsfw: false,
 };
@@ -64,6 +65,10 @@ export function loadPreferences(): UserPreferences {
       density: parsed.density ?? DEFAULT_PREFS.density,
       imageMaxHeight: clampImageHeight(parsed.imageMaxHeight),
       muteAll: parsed.muteAll !== undefined ? Boolean(parsed.muteAll) : DEFAULT_PREFS.muteAll,
+      autoPlayVideos:
+        parsed.autoPlayVideos !== undefined
+          ? Boolean(parsed.autoPlayVideos)
+          : DEFAULT_PREFS.autoPlayVideos,
       hideAutoMod: Boolean(parsed.hideAutoMod),
       hideNsfw: Boolean(parsed.hideNsfw),
     };
@@ -142,6 +147,10 @@ export function importSettingsJson(jsonText: string): UserPreferences | null {
       density: source.density ?? DEFAULT_PREFS.density,
       imageMaxHeight: clampImageHeight(source.imageMaxHeight),
       muteAll: source.muteAll !== undefined ? Boolean(source.muteAll) : DEFAULT_PREFS.muteAll,
+      autoPlayVideos:
+        source.autoPlayVideos !== undefined
+          ? Boolean(source.autoPlayVideos)
+          : DEFAULT_PREFS.autoPlayVideos,
       hideAutoMod: Boolean(source.hideAutoMod),
       hideNsfw: Boolean(source.hideNsfw),
     };

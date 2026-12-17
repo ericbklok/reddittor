@@ -309,6 +309,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
           sort={sort}
           density={prefs.density}
           muteAll={prefs.muteAll}
+          autoPlayVideos={prefs.autoPlayVideos}
           hideRead={hideRead}
           searchQuery={searchQuery}
           selectedPostId={selectedPost?.id ?? null}

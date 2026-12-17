@@ -93,6 +93,7 @@ export interface UserPreferences {
   density: DensityMode;
   imageMaxHeight: number;
   muteAll: boolean;
+  autoPlayVideos: boolean;
   hideAutoMod: boolean;
   hideNsfw: boolean;
 }

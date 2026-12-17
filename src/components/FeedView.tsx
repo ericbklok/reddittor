@@ -16,6 +16,7 @@ export interface FeedViewProps {
   sort: FeedSort;
   density: DensityMode;
   muteAll: boolean;
+  autoPlayVideos: boolean;
   hideRead: boolean;
   searchQuery: string;
   selectedPostId: string | null;
@@ -77,6 +78,7 @@ export function FeedView({
   sort,
   density,
   muteAll,
+  autoPlayVideos,
   hideRead,
   searchQuery,
   selectedPostId,
@@ -419,7 +421,7 @@ export function FeedView({
                   <h3 class="rd-post-title">{post.title}</h3>
 
                   {!isCompact && hasPlayableVideo && (
-                    <MediaPlayer post={post} muteAll={muteAll} />
+                    <MediaPlayer post={post} muteAll={muteAll} autoPlayOnScroll={autoPlayVideos} />
                   )}
 
                   {!isCompact && !hasPlayableVideo && heroUrl && (
