@@ -88,12 +88,14 @@ export const APP_STYLES = `
   padding-bottom: env(safe-area-inset-bottom, 0px);
   overflow: hidden;
   transform: translateX(-102%);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  visibility: hidden;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
 }
 
 .rd-sidebar.open {
   transform: translateX(0);
+  visibility: visible;
 }
 
 .rd-backdrop {
@@ -124,6 +126,8 @@ export const APP_STYLES = `
   top: 0;
   z-index: 20;
   background: var(--bg-elevated);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
@@ -214,11 +218,13 @@ export const APP_STYLES = `
     z-index: 30;
     overflow: hidden;
     transform: translateX(102%);
-    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    visibility: hidden;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s;
     box-shadow: -8px 0 32px rgba(0, 0, 0, 0.45);
   }
   .rd-thread-pane.open {
     transform: translateX(0);
+    visibility: visible;
   }
 }
 

@@ -8,18 +8,27 @@ const HIDE_STYLE_ID = 'reddittor-page-hide-style';
 function ensureEdgeToEdgeViewport(): void {
   const head = document.head || document.documentElement;
   if (!head) return;
-  let meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
-  if (!meta) {
-    meta = document.createElement('meta');
+  const existing = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="viewport"]'));
+  if (existing.length === 0) {
+    const meta = document.createElement('meta');
     meta.name = 'viewport';
     meta.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
     head.appendChild(meta);
     return;
   }
-  const content = meta.getAttribute('content') || 'width=device-width, initial-scale=1';
+  const primary = existing[0];
+  for (let i = 1; i < existing.length; i++) {
+    existing[i].remove();
+  }
+  const content = primary.getAttribute('content') || 'width=device-width, initial-scale=1';
   if (!/viewport-fit\s*=\s*cover/i.test(content)) {
     const cleaned = content.replace(/,?\s*viewport-fit\s*=\s*[^,]*/gi, '').trim();
-    meta.setAttribute('content', cleaned ? `${cleaned}, viewport-fit=cover` : 'width=device-width, initial-scale=1, viewport-fit=cover');
+    primary.setAttribute(
+      'content',
+      cleaned
+        ? `${cleaned}, viewport-fit=cover`
+        : 'width=device-width, initial-scale=1, viewport-fit=cover'
+    );
   }
 }
 
@@ -34,7 +43,7 @@ function mountReddittor(): void {
 
   const host = document.createElement('div');
   host.id = HOST_ID;
-  document.documentElement.appendChild(host);
+  (document.body || document.documentElement).appendChild(host);
 
   const shadow = host.attachShadow({ mode: 'open' });
   const styleEl = document.createElement('style');
@@ -49,10 +58,11 @@ function mountReddittor(): void {
   const applyHostMode = (active: boolean) => {
     if (active) {
       ensureEdgeToEdgeViewport();
-      // Hide Reddit's underlying body so the document height matches Reddittor's feed,
-      // allowing native window scrolling to auto-collapse iOS/iPadOS Safari's toolbar.
+      // Keep <body> rendered (never display:none) so iOS Safari draws edge-to-edge into
+      // the Dynamic Island / notch area and collapses its toolbar on native window scroll.
       hideStyleEl.textContent =
-        'body { display: none !important; } html { margin: 0 !important; padding: 0 !important; }';
+        `html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; min-height: 100% !important; overflow-x: clip !important; } ` +
+        `body > *:not(#${HOST_ID}) { display: none !important; }`;
       host.style.cssText =
         'display:block;position:relative;width:100%;min-height:100dvh;z-index:2147483647;';
       document.querySelectorAll('video').forEach((v) => {

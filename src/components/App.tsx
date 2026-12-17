@@ -457,6 +457,9 @@ export function App({ onViewOriginalReddit }: AppProps) {
 
     document.documentElement.style.backgroundColor = pageBg;
     document.documentElement.style.colorScheme = resolvedTheme === 'light' ? 'light' : 'dark';
+    if (document.body) {
+      document.body.style.backgroundColor = pageBg;
+    }
 
     const head = document.head || document.documentElement;
     if (head) {
