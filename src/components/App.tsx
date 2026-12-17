@@ -425,19 +425,6 @@ export function App({ onViewOriginalReddit }: AppProps) {
     handleUpdatePrefs({ ...prefs, muteAll: !prefs.muteAll });
   };
 
-  // On narrow screens (< 840px), lock background window scroll while the slide-over thread is open
-  useEffect(() => {
-    const isNarrow = window.innerWidth < 840;
-    if (selectedPost && isNarrow) {
-      document.documentElement.style.overflow = 'hidden';
-      return () => {
-        document.documentElement.style.overflow = '';
-      };
-    }
-    document.documentElement.style.overflow = '';
-    return undefined;
-  }, [Boolean(selectedPost)]);
-
   const resolvedTheme = resolveTheme(prefs.theme);
 
   // Sync Safari's status bar / notch / Dynamic Island color with the active theme

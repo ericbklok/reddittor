@@ -234,6 +234,7 @@ export const APP_STYLES = `
     inset: 0;
     z-index: 30;
     overflow: hidden;
+    overscroll-behavior: contain;
     box-shadow: -8px 0 32px rgba(0, 0, 0, 0.45);
   }
   .rd-thread-pane.open {
@@ -612,6 +613,7 @@ export const APP_STYLES = `
   display: flex;
   align-items: center;
   justify-content: center;
+  touch-action: pan-y;
 }
 .rd-card-img {
   width: 100%;
@@ -640,6 +642,7 @@ export const APP_STYLES = `
   max-height: var(--card-img-max-h, 420px);
   background: #000;
   overflow: hidden;
+  touch-action: pan-y;
 }
 .rd-video-shell.in-thread .rd-video-stage {
   max-height: 70vh;
@@ -1177,6 +1180,7 @@ export const APP_STYLES = `
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
   scrollbar-width: none;
 }
 .rd-carousel-track::-webkit-scrollbar {
