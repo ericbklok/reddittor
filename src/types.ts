@@ -35,6 +35,8 @@ export interface Post {
   videoUrl?: string;
   videoHlsUrl?: string;
   videoPosterUrl?: string;
+  videoWidth?: number;
+  videoHeight?: number;
   isGif?: boolean;
   flair?: string;
   isStickied: boolean;

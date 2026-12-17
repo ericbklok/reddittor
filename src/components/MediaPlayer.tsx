@@ -190,12 +190,17 @@ export function MediaPlayer({
     }
   };
 
+  const stageAspectRatio =
+    post.videoWidth && post.videoHeight && post.videoWidth > 0 && post.videoHeight > 0
+      ? `${post.videoWidth} / ${post.videoHeight}`
+      : '16 / 9';
+
   return (
     <div
       class={`rd-video-shell${inThread ? ' in-thread' : ''}`}
       onClick={(e) => e.stopPropagation()}
     >
-      <div class="rd-video-stage">
+      <div class="rd-video-stage" style={`aspect-ratio: ${stageAspectRatio};`}>
         <video
           ref={videoRef}
           class={inThread ? 'rd-thread-video' : 'rd-card-video'}

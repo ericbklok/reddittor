@@ -637,25 +637,19 @@ export const APP_STYLES = `
 .rd-video-stage {
   position: relative;
   width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #000;
-}
-.rd-card-video {
-  width: auto;
-  max-width: 100%;
-  height: auto;
   max-height: var(--card-img-max-h, 420px);
-  object-fit: contain;
-  display: block;
   background: #000;
+  overflow: hidden;
 }
-.rd-thread-video {
-  width: auto;
-  max-width: 100%;
-  height: auto;
+.rd-video-shell.in-thread .rd-video-stage {
   max-height: 70vh;
+}
+.rd-card-video,
+.rd-thread-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   display: block;
   background: #000;

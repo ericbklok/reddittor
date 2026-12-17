@@ -27,6 +27,8 @@ interface RedditVideoObj {
   fallback_url?: string;
   scrubber_media_url?: string;
   is_gif?: boolean;
+  width?: number;
+  height?: number;
 }
 
 function cleanMediaUrl(u?: string): string | undefined {
@@ -52,6 +54,8 @@ function extractMediaFromJsonPost(raw: Record<string, unknown>): {
   videoUrl?: string;
   videoHlsUrl?: string;
   videoPosterUrl?: string;
+  videoWidth?: number;
+  videoHeight?: number;
   isGif?: boolean;
   postType: Post['postType'];
 } {
@@ -159,6 +163,21 @@ function extractMediaFromJsonPost(raw: Record<string, unknown>): {
   const hasVideo = Boolean(videoHlsUrl || videoUrl || d.is_video || d.post_hint === 'hosted:video' || d.post_hint === 'rich:video');
   const videoPosterUrl = hasVideo ? previewUrl || validThumb : undefined;
 
+  const rawVideoW =
+    typeof redditVideo?.width === 'number' && redditVideo.width > 0
+      ? redditVideo.width
+      : previewWidth > 0
+      ? previewWidth
+      : undefined;
+  const rawVideoH =
+    typeof redditVideo?.height === 'number' && redditVideo.height > 0
+      ? redditVideo.height
+      : previewHeight > 0
+      ? previewHeight
+      : undefined;
+  const videoWidth = hasVideo && rawVideoW && rawVideoH ? rawVideoW : undefined;
+  const videoHeight = hasVideo && rawVideoW && rawVideoH ? rawVideoH : undefined;
+
   let postType: Post['postType'] = 'unknown';
   if (d.is_self && !hasVideo && mediaUrls.length === 0) postType = 'text';
   else if (mediaUrls.length > 1 || d.is_gallery) postType = 'gallery';
@@ -166,7 +185,17 @@ function extractMediaFromJsonPost(raw: Record<string, unknown>): {
   else if (mediaUrls.length === 1 || d.post_hint === 'image') postType = 'image';
   else if (url && !url.includes('reddit.com/r/')) postType = 'link';
 
-  return { mediaUrls, thumbnailUrl, videoUrl, videoHlsUrl, videoPosterUrl, isGif, postType };
+  return {
+    mediaUrls,
+    thumbnailUrl,
+    videoUrl,
+    videoHlsUrl,
+    videoPosterUrl,
+    videoWidth,
+    videoHeight,
+    isGif,
+    postType,
+  };
 }
 
 function extractSubredditIcon(d: Record<string, unknown>): string | undefined {
@@ -196,8 +225,17 @@ export function parseJsonPost(d: Record<string, unknown>): Post | null {
   const bodyPreviewText = rawSelftext
     ? rawSelftext.replace(/\s+/g, ' ').slice(0, 280)
     : undefined;
-  const { mediaUrls, thumbnailUrl, videoUrl, videoHlsUrl, videoPosterUrl, isGif, postType } =
-    extractMediaFromJsonPost(d);
+  const {
+    mediaUrls,
+    thumbnailUrl,
+    videoUrl,
+    videoHlsUrl,
+    videoPosterUrl,
+    videoWidth,
+    videoHeight,
+    isGif,
+    postType,
+  } = extractMediaFromJsonPost(d);
 
   return {
     id,
@@ -219,6 +257,8 @@ export function parseJsonPost(d: Record<string, unknown>): Post | null {
     videoUrl,
     videoHlsUrl,
     videoPosterUrl,
+    videoWidth,
+    videoHeight,
     isGif,
     flair: asString(d.link_flair_text),
     isStickied: Boolean(d.stickied),
