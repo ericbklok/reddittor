@@ -443,11 +443,28 @@ export const APP_STYLES = `
   align-items: center;
   justify-content: center;
 }
-.rd-card-img {
+.rd-card-img,
+.rd-card-video {
   width: 100%;
   max-height: var(--card-img-max-h, 420px);
   object-fit: contain;
   display: block;
+  background: #000;
+}
+.rd-thread-video-wrap {
+  position: relative;
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--border);
+  margin: 10px 0;
+}
+.rd-thread-video {
+  width: 100%;
+  max-height: 70vh;
+  display: block;
+  background: #000;
 }
 .rd-slider {
   width: 100%;

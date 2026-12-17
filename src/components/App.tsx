@@ -179,6 +179,11 @@ export function App({ onViewOriginalReddit }: AppProps) {
       ? 'All Followed'
       : `r/${selectedFeed}`;
 
+  const handleToggleMuteAll = () => {
+    const nextMuted = !prefs.muteAll;
+    handleUpdatePrefs({ ...prefs, muteAll: nextMuted });
+  };
+
   return (
     <div
       class="rd-app"
@@ -205,6 +210,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
           posts={currentFeed.posts}
           sort={sort}
           density={prefs.density}
+          muteAll={prefs.muteAll}
           selectedPostId={selectedPost?.id ?? null}
           readPostIds={readPostIds}
           loading={loading}
@@ -213,6 +219,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
           diagnostic={currentFeed.diagnostic}
           hasMore={Boolean(currentFeed.nextPageUrl)}
           onOpenSidebar={() => setSidebarOpen(true)}
+          onToggleMuteAll={handleToggleMuteAll}
           onChangeSort={(s) => setSort(s)}
           onSelectPost={handleSelectPost}
           onRefresh={() => void loadFeed(true)}
@@ -222,6 +229,8 @@ export function App({ onViewOriginalReddit }: AppProps) {
         <ThreadView
           post={selectedPost}
           hideAutoMod={prefs.hideAutoMod}
+          muteAll={prefs.muteAll}
+          onToggleMuteAll={handleToggleMuteAll}
           onClose={() => setSelectedPost(null)}
         />
       </main>

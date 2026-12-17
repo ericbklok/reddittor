@@ -22,17 +22,39 @@ function asNumber(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-function extractMediaFromJsonPost(d: Record<string, unknown>): {
+interface RedditVideoObj {
+  hls_url?: string;
+  fallback_url?: string;
+  scrubber_media_url?: string;
+  is_gif?: boolean;
+}
+
+function cleanMediaUrl(u?: string): string | undefined {
+  if (!u) return undefined;
+  const clean = u.replace(/&amp;/g, '&').trim();
+  return clean || undefined;
+}
+
+function extractMediaFromJsonPost(raw: Record<string, unknown>): {
   mediaUrls: string[];
   thumbnailUrl?: string;
+  videoUrl?: string;
+  videoHlsUrl?: string;
   videoPosterUrl?: string;
+  isGif?: boolean;
   postType: Post['postType'];
 } {
+  // Unwrap crosspost parent if the outer post has no media of its own
+  const crossposts = raw.crosspost_parent_list as Array<Record<string, unknown>> | undefined;
+  const d =
+    !raw.is_video && !raw.is_gallery && !raw.preview && Array.isArray(crossposts) && crossposts[0]
+      ? crossposts[0]
+      : raw;
+
   const mediaUrls: string[] = [];
   const seen = new Set<string>();
   const addUrl = (u?: string) => {
-    if (!u) return;
-    const clean = u.replace(/&amp;/g, '&').trim();
+    const clean = cleanMediaUrl(u);
     if (!clean || seen.has(clean)) return;
     seen.add(clean);
     mediaUrls.push(clean);
@@ -40,7 +62,7 @@ function extractMediaFromJsonPost(d: Record<string, unknown>): {
 
   // Gallery posts
   const galleryData = d.gallery_data as { items?: Array<{ media_id?: string }> } | undefined;
-  const mediaMeta = d.media_metadata as Record<string, { s?: { u?: string; gif?: string } }> | undefined;
+  const mediaMeta = d.media_metadata as Record<string, { s?: { u?: string; gif?: string; mp4?: string } }> | undefined;
   if (galleryData?.items && mediaMeta) {
     for (const item of galleryData.items) {
       if (!item.media_id) continue;
@@ -49,35 +71,72 @@ function extractMediaFromJsonPost(d: Record<string, unknown>): {
     }
   }
 
-  // Direct image URL
-  const url = asString(d.url_overridden_by_dest) || asString(d.url);
-  if (mediaUrls.length === 0 && url && /\.(png|jpe?g|gif|webp)(\?|$)/i.test(url)) {
-    addUrl(url);
+  // Video & animated GIF extraction (prefer HLS .m3u8 for Safari audio + fallback MP4)
+  const secureMedia = d.secure_media as { reddit_video?: RedditVideoObj } | undefined;
+  const plainMedia = d.media as { reddit_video?: RedditVideoObj } | undefined;
+  const preview = d.preview as
+    | {
+        reddit_video_preview?: RedditVideoObj;
+        images?: Array<{
+          source?: { url?: string };
+          variants?: {
+            mp4?: { source?: { url?: string } };
+            gif?: { source?: { url?: string } };
+          };
+        }>;
+      }
+    | undefined;
+
+  const redditVideo =
+    secureMedia?.reddit_video || plainMedia?.reddit_video || preview?.reddit_video_preview;
+
+  let videoHlsUrl = cleanMediaUrl(redditVideo?.hls_url);
+  let videoUrl = cleanMediaUrl(redditVideo?.fallback_url || redditVideo?.scrubber_media_url);
+  let isGif = Boolean(redditVideo?.is_gif);
+
+  // Check preview MP4 variant (e.g. .gif posts converted by Reddit to smooth MP4)
+  const previewMp4 = cleanMediaUrl(preview?.images?.[0]?.variants?.mp4?.source?.url);
+  if (!videoUrl && !videoHlsUrl && previewMp4) {
+    videoUrl = previewMp4;
+    isGif = true;
   }
 
-  // Preview image fallback
-  const preview = d.preview as { images?: Array<{ source?: { url?: string } }> } | undefined;
-  const previewUrl = preview?.images?.[0]?.source?.url?.replace(/&amp;/g, '&');
-  if (mediaUrls.length === 0 && d.post_hint === 'image' && previewUrl) {
+  // Direct .mp4 / .gifv / image URL
+  const url = asString(d.url_overridden_by_dest) || asString(d.url);
+  if (!videoUrl && !videoHlsUrl && url) {
+    if (/\.gifv(\?|$)/i.test(url)) {
+      videoUrl = url.replace(/\.gifv(\?|$)/i, '.mp4$1');
+      isGif = true;
+    } else if (/\.mp4(\?|$)/i.test(url)) {
+      videoUrl = url;
+    }
+  }
+
+  if (mediaUrls.length === 0 && !videoUrl && !videoHlsUrl && url && /\.(png|jpe?g|gif|webp)(\?|$)/i.test(url)) {
+    addUrl(url);
+    if (/\.gif(\?|$)/i.test(url)) isGif = true;
+  }
+
+  const previewUrl = cleanMediaUrl(preview?.images?.[0]?.source?.url);
+  if (mediaUrls.length === 0 && !videoUrl && !videoHlsUrl && d.post_hint === 'image' && previewUrl) {
     addUrl(previewUrl);
   }
 
   const rawThumb = asString(d.thumbnail);
-  const validThumb =
-    rawThumb && rawThumb.startsWith('http') ? rawThumb.replace(/&amp;/g, '&') : undefined;
+  const validThumb = rawThumb && rawThumb.startsWith('http') ? cleanMediaUrl(rawThumb) : undefined;
   const thumbnailUrl = mediaUrls[0] || previewUrl || validThumb;
 
-  const isVideo = Boolean(d.is_video) || d.post_hint === 'hosted:video' || d.post_hint === 'rich:video';
-  const videoPosterUrl = isVideo ? previewUrl || validThumb : undefined;
+  const hasVideo = Boolean(videoHlsUrl || videoUrl || d.is_video || d.post_hint === 'hosted:video' || d.post_hint === 'rich:video');
+  const videoPosterUrl = hasVideo ? previewUrl || validThumb : undefined;
 
   let postType: Post['postType'] = 'unknown';
-  if (d.is_self) postType = 'text';
+  if (d.is_self && !hasVideo && mediaUrls.length === 0) postType = 'text';
   else if (mediaUrls.length > 1 || d.is_gallery) postType = 'gallery';
-  else if (isVideo) postType = 'video';
+  else if (hasVideo) postType = 'video';
   else if (mediaUrls.length === 1 || d.post_hint === 'image') postType = 'image';
   else if (url && !url.includes('reddit.com/r/')) postType = 'link';
 
-  return { mediaUrls, thumbnailUrl, videoPosterUrl, postType };
+  return { mediaUrls, thumbnailUrl, videoUrl, videoHlsUrl, videoPosterUrl, isGif, postType };
 }
 
 export function parseJsonPost(d: Record<string, unknown>): Post | null {
@@ -97,7 +156,8 @@ export function parseJsonPost(d: Record<string, unknown>): Post | null {
 
   const selftextHtml = asString(d.selftext_html);
   const bodyHtml = selftextHtml ? sanitizeRedditHtml(selftextHtml) || undefined : undefined;
-  const { mediaUrls, thumbnailUrl, videoPosterUrl, postType } = extractMediaFromJsonPost(d);
+  const { mediaUrls, thumbnailUrl, videoUrl, videoHlsUrl, videoPosterUrl, isGif, postType } =
+    extractMediaFromJsonPost(d);
 
   return {
     id,
@@ -114,7 +174,10 @@ export function parseJsonPost(d: Record<string, unknown>): Post | null {
     bodyHtml,
     thumbnailUrl,
     mediaUrls,
+    videoUrl,
+    videoHlsUrl,
     videoPosterUrl,
+    isGif,
     flair: asString(d.link_flair_text),
     isStickied: Boolean(d.stickied),
     isNsfw: Boolean(d.over_18),

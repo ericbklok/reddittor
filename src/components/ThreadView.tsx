@@ -10,10 +10,13 @@ import { fetchMoreComments, fetchThread } from '../fetcher';
 import type { CommentNode, CommentSort, MoreCommentsStub, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
 import { CommentItem } from './CommentItem';
+import { MediaPlayer } from './MediaPlayer';
 
 export interface ThreadViewProps {
   post: Post | null;
   hideAutoMod: boolean;
+  muteAll: boolean;
+  onToggleMuteAll: () => void;
   onClose: () => void;
 }
 
@@ -25,7 +28,7 @@ const COMMENT_SORTS: Array<{ value: CommentSort; label: string }> = [
   { value: 'controversial', label: 'Controversial' },
 ];
 
-export function ThreadView({ post, hideAutoMod, onClose }: ThreadViewProps) {
+export function ThreadView({ post, hideAutoMod, muteAll, onToggleMuteAll, onClose }: ThreadViewProps) {
   const [fullPost, setFullPost] = useState<Post | null>(post);
   const [comments, setComments] = useState<CommentNode[]>([]);
   const [topLevelMoreStubs, setTopLevelMoreStubs] = useState<MoreCommentsStub[]>([]);
@@ -238,6 +241,15 @@ export function ThreadView({ post, hideAutoMod, onClose }: ThreadViewProps) {
               ← Back
             </button>
             <div class="rd-header-title">r/{activePost.subreddit}</div>
+            <button
+              type="button"
+              class={`rd-btn sm${muteAll ? ' active' : ''}`}
+              onClick={onToggleMuteAll}
+              title={muteAll ? 'All videos muted (tap to unmute)' : 'Tap to mute all videos'}
+              aria-label={muteAll ? 'Unmute all videos' : 'Mute all videos'}
+            >
+              {muteAll ? '🔇' : '🔊'}
+            </button>
             <a
               class="rd-btn sm ghost"
               href={`https://www.reddit.com${activePost.permalink}`}
@@ -263,26 +275,32 @@ export function ThreadView({ post, hideAutoMod, onClose }: ThreadViewProps) {
 
               <h1 class="rd-thread-title">{activePost.title}</h1>
 
-              {activePost.mediaUrls.length > 0 && (
-                <div class="rd-media-grid">
-                  {activePost.mediaUrls.map((url) => (
-                    <a key={url} href={url} target="_blank" rel="noopener noreferrer">
-                      <img class="rd-media-img" src={url} alt="" loading="lazy" />
-                    </a>
-                  ))}
-                </div>
-              )}
+              {(activePost.videoHlsUrl || activePost.videoUrl) ? (
+                <MediaPlayer post={activePost} muteAll={muteAll} inThread />
+              ) : (
+                <>
+                  {activePost.mediaUrls.length > 0 && (
+                    <div class="rd-media-grid">
+                      {activePost.mediaUrls.map((url) => (
+                        <a key={url} href={url} target="_blank" rel="noopener noreferrer">
+                          <img class="rd-media-img" src={url} alt="" loading="lazy" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
 
-              {activePost.postType === 'video' && (
-                <a
-                  class="rd-link-card"
-                  href={`https://www.reddit.com${activePost.permalink}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <span>▶ Video post — open on Reddit to play</span>
-                  <span>↗</span>
-                </a>
+                  {activePost.postType === 'video' && (
+                    <a
+                      class="rd-link-card"
+                      href={`https://www.reddit.com${activePost.permalink}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span>▶ External video — open on Reddit to play</span>
+                      <span>↗</span>
+                    </a>
+                  )}
+                </>
               )}
 
               {activePost.contentHref &&

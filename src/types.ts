@@ -30,7 +30,10 @@ export interface Post {
   bodyHtml?: string;
   thumbnailUrl?: string;
   mediaUrls: string[];
+  videoUrl?: string;
+  videoHlsUrl?: string;
   videoPosterUrl?: string;
+  isGif?: boolean;
   flair?: string;
   isStickied: boolean;
   isNsfw: boolean;
@@ -87,6 +90,7 @@ export interface UserPreferences {
   theme: ThemeMode;
   density: DensityMode;
   imageMaxHeight: number;
+  muteAll: boolean;
   hideAutoMod: boolean;
   hideNsfw: boolean;
 }

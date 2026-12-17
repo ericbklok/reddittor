@@ -40,7 +40,14 @@ function normalizePostType(raw: string | null, contentHref?: string, mediaUrls?:
   return 'unknown';
 }
 
-function extractPostMedia(postEl: Element): { mediaUrls: string[]; thumbnailUrl?: string; videoPosterUrl?: string } {
+function extractPostMedia(postEl: Element): {
+  mediaUrls: string[];
+  thumbnailUrl?: string;
+  videoUrl?: string;
+  videoHlsUrl?: string;
+  videoPosterUrl?: string;
+  isGif?: boolean;
+} {
   const urls: string[] = [];
   const seen = new Set<string>();
 
@@ -72,15 +79,22 @@ function extractPostMedia(postEl: Element): { mediaUrls: string[]; thumbnailUrl?
     addUrl(contentHref);
   }
 
-  // Video poster
+  // Video / GIF player
   const player = postEl.querySelector('shreddit-player, shreddit-player-2, video');
+  const playerSrc = player?.getAttribute('src') || player?.querySelector('source')?.getAttribute('src') || undefined;
+  const videoHlsUrl = playerSrc && playerSrc.includes('.m3u8') ? playerSrc : undefined;
+  const videoUrl = playerSrc && !playerSrc.includes('.m3u8') ? playerSrc : undefined;
   const videoPosterUrl = player?.getAttribute('poster') || undefined;
+  const isGif =
+    postEl.getAttribute('post-type')?.toLowerCase() === 'gif' ||
+    Boolean(player?.hasAttribute('gif')) ||
+    Boolean(contentHref && /\.gif(\?|$)/i.test(contentHref));
 
   // Thumbnail fallback
   const thumbImg = postEl.querySelector('[slot="thumbnail"] img');
   const thumbnailUrl = thumbImg?.getAttribute('src') || urls[0] || videoPosterUrl;
 
-  return { mediaUrls: urls, thumbnailUrl, videoPosterUrl };
+  return { mediaUrls: urls, thumbnailUrl, videoUrl, videoHlsUrl, videoPosterUrl, isGif };
 }
 
 function extractPostBodyHtml(postEl: Element): string | undefined {
@@ -121,7 +135,7 @@ export function parsePostElement(postEl: Element): Post | null {
   const author = (postEl.getAttribute('author') || '[deleted]').replace(/^u\//i, '');
   const contentHref = postEl.getAttribute('content-href') || undefined;
   const domain = postEl.getAttribute('domain') || extractDomain(contentHref);
-  const { mediaUrls, thumbnailUrl, videoPosterUrl } = extractPostMedia(postEl);
+  const { mediaUrls, thumbnailUrl, videoUrl, videoHlsUrl, videoPosterUrl, isGif } = extractPostMedia(postEl);
   const bodyHtml = extractPostBodyHtml(postEl);
 
   const flairEl = postEl.querySelector('shreddit-post-flair, [slot="post-flair"]');
@@ -142,7 +156,10 @@ export function parsePostElement(postEl: Element): Post | null {
     bodyHtml,
     thumbnailUrl,
     mediaUrls,
+    videoUrl,
+    videoHlsUrl,
     videoPosterUrl,
+    isGif,
     flair,
     isStickied: isTruthyAttr(postEl, 'stickied', 'is-stickied'),
     isNsfw: isTruthyAttr(postEl, 'nsfw', 'is-nsfw'),

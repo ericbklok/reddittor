@@ -73,6 +73,58 @@ describe('jsonParser', () => {
     expect(page?.nextPageUrl).toBe('/hot.json?after=t3_next99');
   });
 
+  it('extracts Reddit HLS video, fallback MP4, and GIF flags from JSON posts', () => {
+    const listing = {
+      kind: 'Listing',
+      data: {
+        children: [
+          {
+            kind: 't3',
+            data: {
+              name: 't3_vid1',
+              title: 'Cool video',
+              author: 'alice',
+              subreddit: 'videos',
+              permalink: '/r/videos/comments/vid1/cool_video/',
+              is_video: true,
+              secure_media: {
+                reddit_video: {
+                  hls_url: 'https://v.redd.it/abc/HLSPlaylist.m3u8?a=1&amp;b=2',
+                  fallback_url: 'https://v.redd.it/abc/DASH_720.mp4',
+                  is_gif: false,
+                },
+              },
+            },
+          },
+          {
+            kind: 't3',
+            data: {
+              name: 't3_gif1',
+              title: 'Looping GIF',
+              author: 'bob',
+              subreddit: 'gifs',
+              permalink: '/r/gifs/comments/gif1/looping_gif/',
+              url_overridden_by_dest: 'https://i.imgur.com/demo.gifv',
+            },
+          },
+        ],
+      },
+    };
+    const page = parseJsonFeedListing(listing, (after) => `/hot.json?after=${after}`);
+    expect(page?.posts).toHaveLength(2);
+    expect(page?.posts[0]).toMatchObject({
+      postType: 'video',
+      videoHlsUrl: 'https://v.redd.it/abc/HLSPlaylist.m3u8?a=1&b=2',
+      videoUrl: 'https://v.redd.it/abc/DASH_720.mp4',
+      isGif: false,
+    });
+    expect(page?.posts[1]).toMatchObject({
+      postType: 'video',
+      videoUrl: 'https://i.imgur.com/demo.mp4',
+      isGif: true,
+    });
+  });
+
   it('parses Reddit JSON thread with nested comments and OP flag', () => {
     const payload = [
       {

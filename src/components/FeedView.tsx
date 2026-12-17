@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { loadScrollBookmarks, saveScrollBookmark } from '../storage';
 import type { DensityMode, FeedSort, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
+import { MediaPlayer } from './MediaPlayer';
 
 export interface FeedViewProps {
   feedKey: string;
@@ -10,6 +11,7 @@ export interface FeedViewProps {
   posts: Post[];
   sort: FeedSort;
   density: DensityMode;
+  muteAll: boolean;
   selectedPostId: string | null;
   readPostIds: Set<string>;
   loading: boolean;
@@ -18,6 +20,7 @@ export interface FeedViewProps {
   diagnostic?: string;
   hasMore: boolean;
   onOpenSidebar: () => void;
+  onToggleMuteAll: () => void;
   onChangeSort: (sort: FeedSort) => void;
   onSelectPost: (post: Post) => void;
   onRefresh: () => void;
@@ -54,6 +57,7 @@ export function FeedView({
   posts,
   sort,
   density,
+  muteAll,
   selectedPostId,
   readPostIds,
   loading,
@@ -62,6 +66,7 @@ export function FeedView({
   diagnostic,
   hasMore,
   onOpenSidebar,
+  onToggleMuteAll,
   onChangeSort,
   onSelectPost,
   onRefresh,
@@ -148,6 +153,15 @@ export function FeedView({
           ☰
         </button>
         <div class="rd-header-title">{title}</div>
+        <button
+          type="button"
+          class={`rd-btn sm${muteAll ? ' active' : ''}`}
+          onClick={onToggleMuteAll}
+          title={muteAll ? 'All videos muted (tap to unmute)' : 'Tap to mute all videos'}
+          aria-label={muteAll ? 'Unmute all videos' : 'Mute all videos'}
+        >
+          {muteAll ? '🔇 Muted' : '🔊 Sound'}
+        </button>
         <button type="button" class="rd-btn sm" onClick={onRefresh} disabled={loading} title="Refresh feed">
           ↻
         </button>
@@ -200,6 +214,7 @@ export function FeedView({
           {posts.map((post) => {
             const isRead = readPostIds.has(post.id);
             const isSelected = selectedPostId === post.id;
+            const hasPlayableVideo = Boolean(post.videoHlsUrl || post.videoUrl);
             const heroUrl = post.mediaUrls[0] || post.videoPosterUrl || post.thumbnailUrl;
             const isCompact = density === 'compact';
 
@@ -223,13 +238,18 @@ export function FeedView({
                   </div>
                   <h3 class="rd-post-title">{post.title}</h3>
 
-                  {!isCompact && heroUrl && (
+                  {!isCompact && hasPlayableVideo && (
+                    <MediaPlayer post={post} muteAll={muteAll} />
+                  )}
+
+                  {!isCompact && !hasPlayableVideo && heroUrl && (
                     <div class="rd-card-media">
                       <img class="rd-card-img" src={heroUrl} alt="" loading="lazy" />
                       {post.mediaUrls.length > 1 && (
                         <span class="rd-media-pill">🖼 {post.mediaUrls.length} photos</span>
                       )}
-                      {post.postType === 'video' && (
+                      {post.isGif && <span class="rd-media-pill">GIF</span>}
+                      {post.postType === 'video' && !post.isGif && (
                         <span class="rd-media-pill">▶ Video</span>
                       )}
                     </div>
