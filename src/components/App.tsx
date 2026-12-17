@@ -14,6 +14,7 @@ import { ThreadView } from './ThreadView';
 interface CachedFeed {
   posts: Post[];
   nextPageUrl: string | null;
+  diagnostic?: string;
 }
 
 export interface AppProps {
@@ -84,7 +85,11 @@ export function App({ onViewOriginalReddit }: AppProps) {
       if (controller.signal.aborted) return;
       setFeedCache((prev) => ({
         ...prev,
-        [feedKey]: { posts: page.posts, nextPageUrl: page.nextPageUrl },
+        [feedKey]: {
+          posts: page.posts,
+          nextPageUrl: page.nextPageUrl,
+          diagnostic: page.diagnostic,
+        },
       }));
     } catch (err: unknown) {
       if (controller.signal.aborted) return;
@@ -201,6 +206,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
           loading={loading}
           loadingMore={loadingMore}
           error={error}
+          diagnostic={currentFeed.diagnostic}
           hasMore={Boolean(currentFeed.nextPageUrl)}
           onOpenSidebar={() => setSidebarOpen(true)}
           onChangeSort={(s) => setSort(s)}

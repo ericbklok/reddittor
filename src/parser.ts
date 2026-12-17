@@ -190,6 +190,29 @@ export function parsePostsFromDocument(doc: Document): FeedPage {
 }
 
 /**
+ * Find lazy-loaded Shreddit feed `<faceplate-partial src="...">` URLs inside an SSR HTML document.
+ */
+export function findFeedPartialUrls(doc: Document): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  const partials = doc.querySelectorAll('faceplate-partial[src]');
+  for (const p of Array.from(partials)) {
+    const src = p.getAttribute('src')?.trim() || '';
+    if (!src || seen.has(src)) continue;
+    const isFeedPartial =
+      src.includes('/svc/shreddit/feeds/') ||
+      src.includes('/svc/shreddit/community-more-posts/') ||
+      src.includes('/svc/shreddit/feed') ||
+      Boolean(p.closest('shreddit-feed'));
+    if (isFeedPartial) {
+      seen.add(src);
+      urls.push(src);
+    }
+  }
+  return urls;
+}
+
+/**
  * Find the comment body element strictly owned by `commentEl` (never stealing
  * text from a nested child `<shreddit-comment>`).
  */

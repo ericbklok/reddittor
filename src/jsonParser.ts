@@ -1,0 +1,222 @@
+import { sanitizeRedditHtml } from './sanitize';
+import type { CommentNode, FeedPage, Post, ThreadData } from './types';
+
+interface RedditJsonThing<T = Record<string, unknown>> {
+  kind?: string;
+  data?: T;
+}
+
+interface RedditJsonListing<T = Record<string, unknown>> {
+  kind?: string;
+  data?: {
+    after?: string | null;
+    children?: Array<RedditJsonThing<T>>;
+  };
+}
+
+function asString(v: unknown): string | undefined {
+  return typeof v === 'string' && v.length > 0 ? v : undefined;
+}
+
+function asNumber(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function extractMediaFromJsonPost(d: Record<string, unknown>): {
+  mediaUrls: string[];
+  thumbnailUrl?: string;
+  videoPosterUrl?: string;
+  postType: Post['postType'];
+} {
+  const mediaUrls: string[] = [];
+  const seen = new Set<string>();
+  const addUrl = (u?: string) => {
+    if (!u) return;
+    const clean = u.replace(/&amp;/g, '&').trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    mediaUrls.push(clean);
+  };
+
+  // Gallery posts
+  const galleryData = d.gallery_data as { items?: Array<{ media_id?: string }> } | undefined;
+  const mediaMeta = d.media_metadata as Record<string, { s?: { u?: string; gif?: string } }> | undefined;
+  if (galleryData?.items && mediaMeta) {
+    for (const item of galleryData.items) {
+      if (!item.media_id) continue;
+      const meta = mediaMeta[item.media_id];
+      addUrl(meta?.s?.u || meta?.s?.gif);
+    }
+  }
+
+  // Direct image URL
+  const url = asString(d.url_overridden_by_dest) || asString(d.url);
+  if (mediaUrls.length === 0 && url && /\.(png|jpe?g|gif|webp)(\?|$)/i.test(url)) {
+    addUrl(url);
+  }
+
+  // Preview image fallback
+  const preview = d.preview as { images?: Array<{ source?: { url?: string } }> } | undefined;
+  const previewUrl = preview?.images?.[0]?.source?.url?.replace(/&amp;/g, '&');
+  if (mediaUrls.length === 0 && d.post_hint === 'image' && previewUrl) {
+    addUrl(previewUrl);
+  }
+
+  const rawThumb = asString(d.thumbnail);
+  const validThumb =
+    rawThumb && rawThumb.startsWith('http') ? rawThumb.replace(/&amp;/g, '&') : undefined;
+  const thumbnailUrl = mediaUrls[0] || previewUrl || validThumb;
+
+  const isVideo = Boolean(d.is_video) || d.post_hint === 'hosted:video' || d.post_hint === 'rich:video';
+  const videoPosterUrl = isVideo ? previewUrl || validThumb : undefined;
+
+  let postType: Post['postType'] = 'unknown';
+  if (d.is_self) postType = 'text';
+  else if (mediaUrls.length > 1 || d.is_gallery) postType = 'gallery';
+  else if (isVideo) postType = 'video';
+  else if (mediaUrls.length === 1 || d.post_hint === 'image') postType = 'image';
+  else if (url && !url.includes('reddit.com/r/')) postType = 'link';
+
+  return { mediaUrls, thumbnailUrl, videoPosterUrl, postType };
+}
+
+export function parseJsonPost(d: Record<string, unknown>): Post | null {
+  if (d.promoted || d.is_ad || d.ad_promoted_user_posts) return null;
+
+  const id = asString(d.name) || (asString(d.id) ? `t3_${asString(d.id)}` : '');
+  const title = asString(d.title);
+  const permalink = asString(d.permalink);
+  if (!id || !title || !permalink) return null;
+
+  const subreddit = asString(d.subreddit) || (permalink.match(/^\/r\/([^/]+)/i)?.[1] ?? '');
+  const author = asString(d.author) || '[deleted]';
+  const contentHref = asString(d.url_overridden_by_dest) || asString(d.url);
+  const domain = asString(d.domain);
+  const createdUtc = asNumber(d.created_utc);
+  const createdTimestamp = createdUtc ? new Date(createdUtc * 1000).toISOString() : undefined;
+
+  const selftextHtml = asString(d.selftext_html);
+  const bodyHtml = selftextHtml ? sanitizeRedditHtml(selftextHtml) || undefined : undefined;
+  const { mediaUrls, thumbnailUrl, videoPosterUrl, postType } = extractMediaFromJsonPost(d);
+
+  return {
+    id,
+    title,
+    author,
+    subreddit,
+    permalink,
+    contentHref,
+    domain,
+    score: asNumber(d.score) ?? asNumber(d.ups),
+    commentCount: asNumber(d.num_comments),
+    createdTimestamp,
+    postType,
+    bodyHtml,
+    thumbnailUrl,
+    mediaUrls,
+    videoPosterUrl,
+    flair: asString(d.link_flair_text),
+    isStickied: Boolean(d.stickied),
+    isNsfw: Boolean(d.over_18),
+    isSpoiler: Boolean(d.spoiler),
+  };
+}
+
+export function parseJsonFeedListing(
+  json: unknown,
+  buildNextUrl: (after: string) => string
+): FeedPage | null {
+  const listing = json as RedditJsonListing | null;
+  if (!listing || listing.kind !== 'Listing' || !Array.isArray(listing.data?.children)) {
+    return null;
+  }
+
+  const posts: Post[] = [];
+  const seen = new Set<string>();
+  for (const child of listing.data!.children!) {
+    if (child.kind !== 't3' || !child.data) continue;
+    const post = parseJsonPost(child.data);
+    if (post && !seen.has(post.id)) {
+      seen.add(post.id);
+      posts.push(post);
+    }
+  }
+
+  const after = asString(listing.data?.after);
+  return {
+    posts,
+    nextPageUrl: after ? buildNextUrl(after) : null,
+  };
+}
+
+function parseJsonCommentListing(
+  children: Array<RedditJsonThing> | undefined,
+  depth: number,
+  opAuthor?: string
+): CommentNode[] {
+  if (!Array.isArray(children)) return [];
+  const nodes: CommentNode[] = [];
+
+  for (const thing of children) {
+    if (thing.kind !== 't1' || !thing.data) continue;
+    const d = thing.data;
+    const id = asString(d.name) || (asString(d.id) ? `t1_${asString(d.id)}` : '');
+    if (!id) continue;
+
+    const author = asString(d.author) || '[deleted]';
+    const rawBodyText = asString(d.body) || '';
+    const isDeleted =
+      author === '[deleted]' || rawBodyText === '[deleted]' || rawBodyText === '[removed]';
+    const rawHtml = asString(d.body_html);
+    const bodyHtml = rawHtml
+      ? sanitizeRedditHtml(rawHtml)
+      : rawBodyText
+      ? `<p>${rawBodyText.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`
+      : '<p><em>[deleted]</em></p>';
+
+    const createdUtc = asNumber(d.created_utc);
+    const createdTimestamp = createdUtc ? new Date(createdUtc * 1000).toISOString() : undefined;
+    const isOP =
+      Boolean(d.is_submitter) ||
+      (Boolean(opAuthor) && opAuthor !== '[deleted]' && author.toLowerCase() === opAuthor!.toLowerCase());
+
+    const repliesObj = d.replies as RedditJsonListing | string | undefined;
+    const replyChildren =
+      repliesObj && typeof repliesObj === 'object' ? repliesObj.data?.children : undefined;
+
+    nodes.push({
+      id,
+      parentId: asString(d.parent_id),
+      author,
+      score: asNumber(d.score) ?? asNumber(d.ups),
+      createdTimestamp,
+      permalink: asString(d.permalink),
+      depth,
+      bodyHtml,
+      bodyText: rawBodyText,
+      isOP,
+      isDeleted,
+      isStickied: Boolean(d.stickied),
+      children: parseJsonCommentListing(replyChildren, depth + 1, opAuthor),
+      moreStubs: [],
+    });
+  }
+
+  return nodes;
+}
+
+export function parseJsonThreadResponse(json: unknown, fallbackPost?: Post): ThreadData | null {
+  if (!Array.isArray(json) || json.length < 2) return null;
+  const postListing = json[0] as RedditJsonListing | undefined;
+  const commentsListing = json[1] as RedditJsonListing | undefined;
+
+  const firstPostData = postListing?.data?.children?.[0]?.data;
+  const post = (firstPostData ? parseJsonPost(firstPostData) : null) ?? fallbackPost ?? null;
+  const comments = parseJsonCommentListing(commentsListing?.data?.children, 0, post?.author);
+
+  return {
+    post,
+    comments,
+    topLevelMoreStubs: [],
+  };
+}

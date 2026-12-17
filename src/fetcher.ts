@@ -1,4 +1,11 @@
-import { parseCommentsFromDocument, parseHtml, parsePostsFromDocument, parseThreadFromDocument } from './parser';
+import { parseJsonFeedListing, parseJsonThreadResponse } from './jsonParser';
+import {
+  findFeedPartialUrls,
+  parseCommentsFromDocument,
+  parseHtml,
+  parsePostsFromDocument,
+  parseThreadFromDocument,
+} from './parser';
 import type { CommentNode, CommentSort, FeedPage, FeedSort, MoreCommentsStub, Post, ThreadData } from './types';
 
 export class FetchError extends Error {
@@ -15,16 +22,14 @@ export type FeedTarget =
   | { kind: 'all_followed'; subreddits: string[] }
   | { kind: 'subreddit'; subreddit: string };
 
-export function buildFeedUrl(target: FeedTarget, sort: FeedSort): string {
-  const prefix =
-    target.kind === 'home'
-      ? ''
-      : target.kind === 'subreddit'
-      ? `/r/${target.subreddit}`
-      : target.subreddits.length > 0
-      ? `/r/${target.subreddits.join('+')}`
-      : '/r/popular';
+function getTargetPrefix(target: FeedTarget): string {
+  if (target.kind === 'home') return '';
+  if (target.kind === 'subreddit') return `/r/${target.subreddit}`;
+  return target.subreddits.length > 0 ? `/r/${target.subreddits.join('+')}` : '/r/popular';
+}
 
+export function buildFeedUrl(target: FeedTarget, sort: FeedSort): string {
+  const prefix = getTargetPrefix(target);
   switch (sort) {
     case 'best':
       return target.kind === 'home' ? '/best/' : `${prefix}/hot/`;
@@ -48,15 +53,96 @@ export function buildFeedUrl(target: FeedTarget, sort: FeedSort): string {
   }
 }
 
+export function buildJsonFeedUrl(target: FeedTarget, sort: FeedSort, after?: string): string {
+  const prefix = getTargetPrefix(target);
+  let path: string;
+  const params = new URLSearchParams({ raw_json: '1', limit: '25' });
+
+  switch (sort) {
+    case 'best':
+      path = target.kind === 'home' ? '/best.json' : `${prefix}/hot.json`;
+      break;
+    case 'new':
+      path = `${prefix}/new.json`;
+      break;
+    case 'rising':
+      path = `${prefix}/rising.json`;
+      break;
+    case 'top_day':
+      path = `${prefix}/top.json`;
+      params.set('t', 'day');
+      break;
+    case 'top_week':
+      path = `${prefix}/top.json`;
+      params.set('t', 'week');
+      break;
+    case 'top_month':
+      path = `${prefix}/top.json`;
+      params.set('t', 'month');
+      break;
+    case 'top_year':
+      path = `${prefix}/top.json`;
+      params.set('t', 'year');
+      break;
+    case 'top_all':
+      path = `${prefix}/top.json`;
+      params.set('t', 'all');
+      break;
+    case 'hot':
+    default:
+      path = `${prefix}/hot.json`;
+      break;
+  }
+
+  if (after) params.set('after', after);
+  return `${path}?${params.toString()}`;
+}
+
 export function buildThreadCommentsUrl(post: Post, sort: CommentSort): string {
   const base = post.permalink.startsWith('/') ? post.permalink : `/${post.permalink}`;
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}sort=${encodeURIComponent(sort)}`;
 }
 
-async function fetchHtmlDocument(url: string, signal?: AbortSignal): Promise<Document> {
-  const target = url.startsWith('http') ? url : `${window.location.origin}${url.startsWith('/') ? url : `/${url}`}`;
-  const res = await fetch(target, {
+function buildJsonThreadUrl(post: Post, sort: CommentSort): string {
+  const clean = (post.permalink.startsWith('/') ? post.permalink : `/${post.permalink}`).replace(/\/+$/, '');
+  return `${clean}.json?raw_json=1&limit=200&sort=${encodeURIComponent(sort)}`;
+}
+
+function toAbsoluteUrl(url: string): string {
+  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  return `${window.location.origin}${url.startsWith('/') ? url : `/${url}`}`;
+}
+
+async function fetchJsonSafe(
+  url: string,
+  signal?: AbortSignal
+): Promise<{ ok: boolean; status: number; data?: unknown; contentType?: string }> {
+  try {
+    const res = await fetch(toAbsoluteUrl(url), {
+      method: 'GET',
+      credentials: 'include',
+      headers: { Accept: 'application/json, text/plain, */*' },
+      signal,
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok) return { ok: false, status: res.status, contentType };
+    const text = await res.text();
+    if (!text.trim().startsWith('{') && !text.trim().startsWith('[')) {
+      return { ok: false, status: res.status, contentType };
+    }
+    return { ok: true, status: res.status, data: JSON.parse(text), contentType };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return { ok: false, status: 0 };
+  }
+}
+
+async function fetchHtmlDocument(
+  url: string,
+  signal?: AbortSignal
+): Promise<{ doc: Document; status: number; byteLength: number }> {
+  const res = await fetch(toAbsoluteUrl(url), {
     method: 'GET',
     credentials: 'include',
     headers: {
@@ -68,7 +154,9 @@ async function fetchHtmlDocument(url: string, signal?: AbortSignal): Promise<Doc
   if (res.status === 429) {
     const retryAfter = res.headers.get('retry-after');
     throw new FetchError(
-      retryAfter ? `Reddit rate-limited requests. Try again in ${retryAfter}s.` : 'Reddit rate-limited requests. Please wait a moment.',
+      retryAfter
+        ? `Reddit rate-limited requests. Try again in ${retryAfter}s.`
+        : 'Reddit rate-limited requests. Please wait a moment.',
       429
     );
   }
@@ -78,7 +166,7 @@ async function fetchHtmlDocument(url: string, signal?: AbortSignal): Promise<Doc
   }
 
   const html = await res.text();
-  return parseHtml(html);
+  return { doc: parseHtml(html), status: res.status, byteLength: html.length };
 }
 
 export async function fetchFeedPage(
@@ -87,18 +175,71 @@ export async function fetchFeedPage(
   nextPageUrl?: string | null,
   signal?: AbortSignal
 ): Promise<FeedPage> {
-  const baseUrl = buildFeedUrl(target, sort);
-  const url = nextPageUrl || baseUrl;
-  const doc = await fetchHtmlDocument(url, signal);
-  const page = parsePostsFromDocument(doc);
+  const diagnostics: string[] = [];
 
-  // Fallback cursor if Reddit did not include a faceplate-partial pagination link
+  // Tier 1: Same-origin Reddit JSON with Safari session cookies
+  const isNextJson = Boolean(nextPageUrl && nextPageUrl.includes('.json'));
+  if (!nextPageUrl || isNextJson) {
+    const jsonUrl = isNextJson ? nextPageUrl! : buildJsonFeedUrl(target, sort);
+    const jsonRes = await fetchJsonSafe(jsonUrl, signal);
+    if (jsonRes.ok && jsonRes.data) {
+      const parsed = parseJsonFeedListing(jsonRes.data, (after) =>
+        buildJsonFeedUrl(target, sort, after)
+      );
+      if (parsed && parsed.posts.length > 0) {
+        return parsed;
+      }
+      diagnostics.push(`JSON:${jsonRes.status}(0 posts)`);
+    } else {
+      diagnostics.push(`JSON:${jsonRes.status || 'err'}`);
+    }
+  }
+
+  // Tier 2: Shreddit SSR HTML + automatic <faceplate-partial> following
+  const baseHtmlUrl = buildFeedUrl(target, sort);
+  const htmlUrl = nextPageUrl && !isNextJson ? nextPageUrl : baseHtmlUrl;
+  const { doc, status, byteLength } = await fetchHtmlDocument(htmlUrl, signal);
+  let page = parsePostsFromDocument(doc);
+
+  if (page.posts.length === 0) {
+    const partialUrls = findFeedPartialUrls(doc);
+    diagnostics.push(`HTML:${status}(${Math.round(byteLength / 1024)}KB,0 posts,${partialUrls.length} partials)`);
+
+    for (const partialUrl of partialUrls.slice(0, 2)) {
+      try {
+        const partialRes = await fetchHtmlDocument(partialUrl, signal);
+        const partialPage = parsePostsFromDocument(partialRes.doc);
+        if (partialPage.posts.length > 0) {
+          page = partialPage;
+          break;
+        }
+        diagnostics.push(`Partial:${partialRes.status}(0 posts)`);
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        diagnostics.push('Partial:err');
+      }
+    }
+  }
+
+  // Tier 3: Live DOM bootstrap if this is the initial load and Reddit already hydrated posts on the page
+  if (page.posts.length === 0 && !nextPageUrl && typeof document !== 'undefined') {
+    const livePage = parsePostsFromDocument(document);
+    if (livePage.posts.length > 0) {
+      page = livePage;
+    }
+  }
+
+  // Fallback pagination cursor if HTML didn't include a partial link
   if (!page.nextPageUrl && page.posts.length > 0) {
     const lastId = page.posts[page.posts.length - 1].id;
     if (lastId && lastId.startsWith('t3_')) {
-      const sep = baseUrl.includes('?') ? '&' : '?';
-      page.nextPageUrl = `${baseUrl}${sep}after=${encodeURIComponent(lastId)}`;
+      const sep = baseHtmlUrl.includes('?') ? '&' : '?';
+      page.nextPageUrl = `${baseHtmlUrl}${sep}after=${encodeURIComponent(lastId)}`;
     }
+  }
+
+  if (page.posts.length === 0 && diagnostics.length > 0) {
+    page.diagnostic = diagnostics.join(' | ');
   }
 
   return page;
@@ -109,19 +250,27 @@ export async function fetchThread(
   sort: CommentSort = 'best',
   signal?: AbortSignal
 ): Promise<ThreadData> {
+  // Tier 1: Same-origin Reddit JSON thread + full nested comment tree
+  const jsonRes = await fetchJsonSafe(buildJsonThreadUrl(post, sort), signal);
+  if (jsonRes.ok && jsonRes.data) {
+    const parsedJson = parseJsonThreadResponse(jsonRes.data, post);
+    if (parsedJson && (parsedJson.comments.length > 0 || (post.commentCount ?? 1) === 0)) {
+      return parsedJson;
+    }
+  }
+
+  // Tier 2: Shreddit HTML thread + /svc/shreddit/comments partial fallback
   const url = buildThreadCommentsUrl(post, sort);
-  const doc = await fetchHtmlDocument(url, signal);
+  const { doc } = await fetchHtmlDocument(url, signal);
   const parsed = parseThreadFromDocument(doc, post);
 
-  // If the full page didn't inline comments (Shreddit sometimes lazy-loads them),
-  // fall back to Reddit's unauthenticated shreddit comments partial endpoint.
   if (parsed.comments.length === 0 && (post.commentCount ?? 1) > 0) {
     const match = post.permalink.match(/^\/r\/([^/]+)\/comments\/([A-Za-z0-9]+)/i);
     if (match) {
       const [, sub, postId] = match;
       try {
         const partialUrl = `/svc/shreddit/comments/r/${encodeURIComponent(sub)}/t3_${encodeURIComponent(postId)}?sort=${encodeURIComponent(sort)}`;
-        const partialDoc = await fetchHtmlDocument(partialUrl, signal);
+        const { doc: partialDoc } = await fetchHtmlDocument(partialUrl, signal);
         const partialComments = parseCommentsFromDocument(partialDoc, parsed.post?.author ?? post.author);
         return {
           post: parsed.post ?? post,
@@ -142,7 +291,7 @@ export async function fetchMoreComments(
   opAuthor?: string,
   signal?: AbortSignal
 ): Promise<{ comments: CommentNode[]; moreStubs: MoreCommentsStub[] }> {
-  const doc = await fetchHtmlDocument(stub.src, signal);
+  const { doc } = await fetchHtmlDocument(stub.src, signal);
   const { comments, topLevelMoreStubs } = parseCommentsFromDocument(doc, opAuthor);
   return { comments, moreStubs: topLevelMoreStubs };
 }

@@ -67,6 +67,7 @@ export interface CommentNode {
 export interface FeedPage {
   posts: Post[];
   nextPageUrl: string | null;
+  diagnostic?: string;
 }
 
 export interface ThreadData {

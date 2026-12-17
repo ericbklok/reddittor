@@ -15,6 +15,7 @@ export interface FeedViewProps {
   loading: boolean;
   loadingMore: boolean;
   error: string | null;
+  diagnostic?: string;
   hasMore: boolean;
   onOpenSidebar: () => void;
   onChangeSort: (sort: FeedSort) => void;
@@ -58,6 +59,7 @@ export function FeedView({
   loading,
   loadingMore,
   error,
+  diagnostic,
   hasMore,
   onOpenSidebar,
   onChangeSort,
@@ -184,6 +186,11 @@ export function FeedView({
           {!loading && !error && posts.length === 0 && (
             <div class="rd-state">
               <div>No posts found for this feed.</div>
+              {diagnostic && (
+                <div style="font-size: 12px; color: var(--text-dim); font-family: ui-monospace, Menlo, monospace;">
+                  {diagnostic}
+                </div>
+              )}
               <button type="button" class="rd-btn sm" onClick={onRefresh}>
                 Refresh
               </button>

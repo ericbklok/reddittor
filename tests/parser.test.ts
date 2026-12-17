@@ -1,20 +1,138 @@
 import { describe, expect, it } from 'vitest';
-import { buildFeedUrl } from '../src/fetcher';
-import { parseHtml, parsePostsFromDocument, parseThreadFromDocument } from '../src/parser';
+import { buildFeedUrl, buildJsonFeedUrl } from '../src/fetcher';
+import { parseJsonFeedListing, parseJsonThreadResponse } from '../src/jsonParser';
+import { findFeedPartialUrls, parseHtml, parsePostsFromDocument, parseThreadFromDocument } from '../src/parser';
 import { sanitizeRedditHtml } from '../src/sanitize';
 
-describe('buildFeedUrl', () => {
+describe('buildFeedUrl & buildJsonFeedUrl', () => {
   it('builds account Home feed URLs including Best and Top time ranges', () => {
     expect(buildFeedUrl({ kind: 'home' }, 'best')).toBe('/best/');
     expect(buildFeedUrl({ kind: 'home' }, 'hot')).toBe('/hot/');
     expect(buildFeedUrl({ kind: 'home' }, 'top_day')).toBe('/top/?t=day');
     expect(buildFeedUrl({ kind: 'home' }, 'top_year')).toBe('/top/?t=year');
     expect(buildFeedUrl({ kind: 'home' }, 'top_all')).toBe('/top/?t=all');
+    expect(buildJsonFeedUrl({ kind: 'home' }, 'top_day')).toBe('/top.json?raw_json=1&limit=25&t=day');
   });
 
   it('builds subreddit and multireddit URLs', () => {
     expect(buildFeedUrl({ kind: 'subreddit', subreddit: 'apple' }, 'top_week')).toBe('/r/apple/top/?t=week');
     expect(buildFeedUrl({ kind: 'all_followed', subreddits: ['apple', 'ios'] }, 'hot')).toBe('/r/apple+ios/hot/');
+  });
+});
+
+describe('jsonParser', () => {
+  it('parses Reddit JSON feed listing, skips promoted posts, and builds nextPageUrl', () => {
+    const listing = {
+      kind: 'Listing',
+      data: {
+        after: 't3_next99',
+        children: [
+          { kind: 't3', data: { name: 't3_ad', title: 'Ad', permalink: '/r/a/1', promoted: true } },
+          {
+            kind: 't3',
+            data: {
+              name: 't3_ok1',
+              title: 'Clean JSON Post',
+              author: 'eric',
+              subreddit: 'ipad',
+              permalink: '/r/ipad/comments/ok1/clean_json_post/',
+              score: 321,
+              num_comments: 42,
+              created_utc: 1765900000,
+              is_self: true,
+              selftext_html: '<p>Hello JSON</p>',
+            },
+          },
+        ],
+      },
+    };
+    const page = parseJsonFeedListing(listing, (after) => `/hot.json?after=${after}`);
+    expect(page?.posts).toHaveLength(1);
+    expect(page?.posts[0]).toMatchObject({
+      id: 't3_ok1',
+      title: 'Clean JSON Post',
+      subreddit: 'ipad',
+      score: 321,
+      commentCount: 42,
+    });
+    expect(page?.nextPageUrl).toBe('/hot.json?after=t3_next99');
+  });
+
+  it('parses Reddit JSON thread with nested comments and OP flag', () => {
+    const payload = [
+      {
+        kind: 'Listing',
+        data: {
+          children: [
+            {
+              kind: 't3',
+              data: {
+                name: 't3_p1',
+                title: 'Post',
+                author: 'op_user',
+                subreddit: 'ios',
+                permalink: '/r/ios/comments/p1/post/',
+                score: 10,
+                num_comments: 2,
+                is_self: true,
+              },
+            },
+          ],
+        },
+      },
+      {
+        kind: 'Listing',
+        data: {
+          children: [
+            {
+              kind: 't1',
+              data: {
+                name: 't1_root',
+                author: 'asker',
+                body: 'Question?',
+                body_html: '<p>Question?</p>',
+                score: 5,
+                is_submitter: false,
+                replies: {
+                  kind: 'Listing',
+                  data: {
+                    children: [
+                      {
+                        kind: 't1',
+                        data: {
+                          name: 't1_reply',
+                          parent_id: 't1_root',
+                          author: 'op_user',
+                          body: 'Answer!',
+                          body_html: '<p>Answer!</p>',
+                          score: 12,
+                          is_submitter: true,
+                          replies: '',
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    ];
+
+    const thread = parseJsonThreadResponse(payload);
+    expect(thread?.comments).toHaveLength(1);
+    expect(thread?.comments[0].children[0].isOP).toBe(true);
+    expect(thread?.comments[0].children[0].bodyText).toBe('Answer!');
+  });
+});
+
+describe('findFeedPartialUrls', () => {
+  it('finds lazy-loaded shreddit feed partials', () => {
+    const doc = parseHtml(
+      `<shreddit-feed><faceplate-partial src="/svc/shreddit/feeds/home-feed?sort=HOT"></faceplate-partial></shreddit-feed>`
+    );
+    expect(findFeedPartialUrls(doc)).toEqual(['/svc/shreddit/feeds/home-feed?sort=HOT']);
   });
 });
 
