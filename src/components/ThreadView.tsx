@@ -19,6 +19,7 @@ export interface ThreadViewProps {
   post: Post | null;
   hideAutoMod: boolean;
   muteAll: boolean;
+  showVideoTimeline: boolean;
   isSaved: boolean;
   onToggleMuteAll: () => void;
   onToggleSavePost: (post: Post) => void;
@@ -39,6 +40,7 @@ export function ThreadView({
   post,
   hideAutoMod,
   muteAll,
+  showVideoTimeline,
   isSaved,
   onToggleMuteAll,
   onToggleSavePost,
@@ -341,7 +343,12 @@ export function ThreadView({
               <h1 class="rd-thread-title">{activePost.title}</h1>
 
               {(activePost.videoHlsUrl || activePost.videoUrl) ? (
-                <MediaPlayer post={activePost} muteAll={muteAll} inThread />
+                <MediaPlayer
+                  post={activePost}
+                  muteAll={muteAll}
+                  showTimeline={showVideoTimeline}
+                  inThread
+                />
               ) : (
                 <>
                   {activePost.mediaUrls.length > 1 && (

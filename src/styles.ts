@@ -489,28 +489,95 @@ export const APP_STYLES = `
   align-items: center;
   justify-content: center;
 }
-.rd-card-img,
-.rd-card-video {
+.rd-card-img {
   width: 100%;
   max-height: var(--card-img-max-h, 420px);
   object-fit: contain;
   display: block;
   background: #000;
 }
-.rd-thread-video-wrap {
-  position: relative;
+.rd-video-shell {
   width: 100%;
-  border-radius: 10px;
+  border-radius: 12px;
   overflow: hidden;
   background: #000;
   border: 1px solid var(--border);
+  margin: 2px 0 4px;
+  display: flex;
+  flex-direction: column;
+}
+.rd-video-shell.in-thread {
+  border-radius: 10px;
   margin: 10px 0;
 }
-.rd-thread-video {
+.rd-video-stage {
+  position: relative;
   width: 100%;
-  max-height: 70vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+.rd-card-video {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: var(--card-img-max-h, 420px);
+  object-fit: contain;
   display: block;
   background: #000;
+}
+.rd-thread-video {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 70vh;
+  object-fit: contain;
+  display: block;
+  background: #000;
+}
+.rd-video-timeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--bg-elevated);
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.rd-timeline-play {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.rd-timeline-play:active {
+  background: var(--bg-hover);
+}
+.rd-timeline-range {
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.rd-timeline-time {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-muted);
 }
 .rd-slider {
   width: 100%;

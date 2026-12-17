@@ -133,7 +133,7 @@ export function SubredditSidebar({
         <div class="rd-sidebar-header">
           <div style="display: flex; align-items: baseline; gap: 6px;">
             <span class="rd-logo">reddittor</span>
-            <span style="font-size: 11px; color: var(--text-dim);">v0.5.5</span>
+            <span style="font-size: 11px; color: var(--text-dim);">v0.5.6</span>
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
             <button type="button" class="rd-btn sm ghost" onClick={onViewOriginalReddit} title="Temporarily view standard Reddit">
@@ -292,6 +292,19 @@ export function SubredditSidebar({
               checked={prefs.autoPlayVideos}
               onChange={(e) =>
                 onUpdatePrefs({ ...prefs, autoPlayVideos: (e.target as HTMLInputElement).checked })
+              }
+            />
+          </label>
+          <label class="rd-row" style="cursor: pointer;">
+            <span>Video Timeline Bar</span>
+            <input
+              type="checkbox"
+              checked={prefs.showVideoTimeline}
+              onChange={(e) =>
+                onUpdatePrefs({
+                  ...prefs,
+                  showVideoTimeline: (e.target as HTMLInputElement).checked,
+                })
               }
             />
           </label>

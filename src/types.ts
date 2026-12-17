@@ -94,6 +94,7 @@ export interface UserPreferences {
   imageMaxHeight: number;
   muteAll: boolean;
   autoPlayVideos: boolean;
+  showVideoTimeline: boolean;
   hideAutoMod: boolean;
   hideNsfw: boolean;
 }

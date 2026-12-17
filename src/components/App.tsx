@@ -310,6 +310,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
           density={prefs.density}
           muteAll={prefs.muteAll}
           autoPlayVideos={prefs.autoPlayVideos}
+          showVideoTimeline={prefs.showVideoTimeline}
           hideRead={hideRead}
           searchQuery={searchQuery}
           selectedPostId={selectedPost?.id ?? null}
@@ -340,6 +341,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
           post={selectedPost}
           hideAutoMod={prefs.hideAutoMod}
           muteAll={prefs.muteAll}
+          showVideoTimeline={prefs.showVideoTimeline}
           isSaved={Boolean(selectedPost && savedPostIds.has(selectedPost.id))}
           onToggleMuteAll={handleToggleMuteAll}
           onToggleSavePost={handleToggleSavePost}

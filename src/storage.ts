@@ -16,6 +16,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   imageMaxHeight: 420,
   muteAll: true,
   autoPlayVideos: true,
+  showVideoTimeline: true,
   hideAutoMod: false,
   hideNsfw: false,
 };
@@ -69,6 +70,10 @@ export function loadPreferences(): UserPreferences {
         parsed.autoPlayVideos !== undefined
           ? Boolean(parsed.autoPlayVideos)
           : DEFAULT_PREFS.autoPlayVideos,
+      showVideoTimeline:
+        parsed.showVideoTimeline !== undefined
+          ? Boolean(parsed.showVideoTimeline)
+          : DEFAULT_PREFS.showVideoTimeline,
       hideAutoMod: Boolean(parsed.hideAutoMod),
       hideNsfw: Boolean(parsed.hideNsfw),
     };
@@ -151,6 +156,10 @@ export function importSettingsJson(jsonText: string): UserPreferences | null {
         source.autoPlayVideos !== undefined
           ? Boolean(source.autoPlayVideos)
           : DEFAULT_PREFS.autoPlayVideos,
+      showVideoTimeline:
+        source.showVideoTimeline !== undefined
+          ? Boolean(source.showVideoTimeline)
+          : DEFAULT_PREFS.showVideoTimeline,
       hideAutoMod: Boolean(source.hideAutoMod),
       hideNsfw: Boolean(source.hideNsfw),
     };
