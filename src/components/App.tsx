@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fetchFeedPage, searchPosts, type FeedTarget } from '../fetcher';
 import {
+  clearOfflineCache,
+  enforceCacheLimit,
+  getAllCachedPosts,
+  getFeedFromCache,
+  getOfflineStats,
+  saveFeedToCache,
+  type OfflineCacheStats,
+} from '../offlineCache';
+import { downloadFeedForOffline, type OfflineDownloadProgress } from '../offlineDownloader';
+import {
   loadPreferences,
   loadReadPostIds,
   loadRecentSubreddits,
@@ -39,6 +49,14 @@ export interface AppProps {
   onViewOriginalReddit: () => void;
 }
 
+const EMPTY_OFFLINE_STATS: OfflineCacheStats = {
+  totalBytes: 0,
+  feedCount: 0,
+  threadCount: 0,
+  mediaCount: 0,
+  cachedThreadIds: new Set(),
+};
+
 function resolveTheme(mode: UserPreferences['theme']): 'dark' | 'light' | 'amoled' {
   if (mode === 'auto') {
     return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
@@ -76,9 +94,41 @@ export function App({ onViewOriginalReddit }: AppProps) {
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  // Offline Mode state
+  const [isBrowserOffline, setIsBrowserOffline] = useState<boolean>(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false
+  );
+  const [offlineStats, setOfflineStats] = useState<OfflineCacheStats>(EMPTY_OFFLINE_STATS);
+  const [offlineLibraryPosts, setOfflineLibraryPosts] = useState<Post[]>([]);
+  const [downloadProgress, setDownloadProgress] = useState<OfflineDownloadProgress | null>(null);
+  const downloadAbortRef = useRef<AbortController | null>(null);
+
+  const refreshOfflineState = async () => {
+    const [stats, cachedPosts] = await Promise.all([getOfflineStats(), getAllCachedPosts()]);
+    setOfflineStats(stats);
+    setOfflineLibraryPosts(cachedPosts);
+  };
+
+  useEffect(() => {
+    void refreshOfflineState();
+    const onOnline = () => setIsBrowserOffline(false);
+    const onOffline = () => setIsBrowserOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const effectiveOffline = prefs.offlineMode || isBrowserOffline;
   const isSavedFeed = selectedFeed === '__SAVED__';
+  const isOfflineLibrary = selectedFeed === '__OFFLINE__';
   const currentSubreddit =
-    selectedFeed !== '__HOME__' && selectedFeed !== '__ALL__' && selectedFeed !== '__SAVED__'
+    selectedFeed !== '__HOME__' &&
+    selectedFeed !== '__ALL__' &&
+    selectedFeed !== '__SAVED__' &&
+    selectedFeed !== '__OFFLINE__'
       ? selectedFeed
       : null;
 
@@ -95,6 +145,8 @@ export function App({ onViewOriginalReddit }: AppProps) {
 
   const currentFeed: CachedFeed = isSavedFeed
     ? { posts: savedPosts, nextPageUrl: null }
+    : isOfflineLibrary
+    ? { posts: offlineLibraryPosts, nextPageUrl: null }
     : feedCache[feedKey] ?? { posts: [], nextPageUrl: null };
 
   const feedTarget: FeedTarget = useMemo(() => {
@@ -110,10 +162,29 @@ export function App({ onViewOriginalReddit }: AppProps) {
       ? feedTarget.subreddit
       : feedTarget.subreddits.join('+');
 
+  const feedTitle = searchQuery
+    ? `Search: "${searchQuery}"`
+    : selectedFeed === '__HOME__'
+    ? 'My Home'
+    : selectedFeed === '__ALL__'
+    ? 'All Followed'
+    : selectedFeed === '__SAVED__'
+    ? 'Saved Posts'
+    : selectedFeed === '__OFFLINE__'
+    ? 'Offline Library'
+    : `r/${selectedFeed}`;
+
   const loadFeed = async (forceRefresh = false) => {
     if (isSavedFeed) {
       setLoading(false);
       setError(null);
+      return;
+    }
+
+    if (isOfflineLibrary) {
+      setLoading(false);
+      setError(null);
+      await refreshOfflineState();
       return;
     }
 
@@ -129,6 +200,27 @@ export function App({ onViewOriginalReddit }: AppProps) {
     setLoading(true);
     setError(null);
 
+    if (effectiveOffline) {
+      try {
+        const cached = await getFeedFromCache(feedKey);
+        if (controller.signal.aborted) return;
+        if (cached && cached.posts.length > 0) {
+          setFeedCache((prev) => ({
+            ...prev,
+            [feedKey]: {
+              posts: cached.posts,
+              nextPageUrl: null,
+            },
+          }));
+        } else {
+          setError('This feed is not cached offline yet. Open Offline Library in the sidebar to view downloaded posts.');
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+      return;
+    }
+
     try {
       const page = searchQuery
         ? await searchPosts(searchQuery, currentSubreddit ?? undefined, null, controller.signal)
@@ -142,9 +234,27 @@ export function App({ onViewOriginalReddit }: AppProps) {
           diagnostic: page.diagnostic,
         },
       }));
+      if (page.posts.length > 0) {
+        void saveFeedToCache(feedKey, feedTitle, page.posts, prefs.offlineCacheMaxMB).then(() => {
+          void refreshOfflineState();
+        });
+      }
     } catch (err: unknown) {
       if (controller.signal.aborted) return;
-      setError(err instanceof Error ? err.message : 'Failed to load posts.');
+      // Graceful fallback to offline cache if network failed
+      const cached = await getFeedFromCache(feedKey);
+      if (controller.signal.aborted) return;
+      if (cached && cached.posts.length > 0) {
+        setFeedCache((prev) => ({
+          ...prev,
+          [feedKey]: {
+            posts: cached.posts,
+            nextPageUrl: null,
+          },
+        }));
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to load posts.');
+      }
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
@@ -153,10 +263,10 @@ export function App({ onViewOriginalReddit }: AppProps) {
   useEffect(() => {
     void loadFeed(false);
     return () => abortRef.current?.abort();
-  }, [feedKey, targetSignature, isSavedFeed]);
+  }, [feedKey, targetSignature, isSavedFeed, isOfflineLibrary, effectiveOffline]);
 
   const handleLoadMore = async () => {
-    if (isSavedFeed || !currentFeed.nextPageUrl || loadingMore || loading) return;
+    if (isSavedFeed || isOfflineLibrary || effectiveOffline || !currentFeed.nextPageUrl || loadingMore || loading) return;
     setLoadingMore(true);
     setError(null);
     try {
@@ -167,10 +277,16 @@ export function App({ onViewOriginalReddit }: AppProps) {
         const existing = prev[feedKey] ?? { posts: [], nextPageUrl: null };
         const seen = new Set(existing.posts.map((p) => p.id));
         const newPosts = page.posts.filter((p) => !seen.has(p.id));
+        const mergedPosts = [...existing.posts, ...newPosts];
+        if (newPosts.length > 0) {
+          void saveFeedToCache(feedKey, feedTitle, mergedPosts, prefs.offlineCacheMaxMB).then(() => {
+            void refreshOfflineState();
+          });
+        }
         return {
           ...prev,
           [feedKey]: {
-            posts: [...existing.posts, ...newPosts],
+            posts: mergedPosts,
             nextPageUrl: newPosts.length > 0 ? page.nextPageUrl : null,
           },
         };
@@ -183,8 +299,46 @@ export function App({ onViewOriginalReddit }: AppProps) {
   };
 
   const handleUpdatePrefs = (next: UserPreferences) => {
+    const cacheShrank = next.offlineCacheMaxMB < prefs.offlineCacheMaxMB;
     setPrefs(next);
     savePreferences(next);
+    if (cacheShrank) {
+      void enforceCacheLimit(next.offlineCacheMaxMB).then(() => {
+        void refreshOfflineState();
+      });
+    }
+  };
+
+  const handleDownloadCurrentFeed = () => {
+    if (currentFeed.posts.length === 0 || effectiveOffline) return;
+    downloadAbortRef.current?.abort();
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+
+    void downloadFeedForOffline({
+      feedKey,
+      feedTitle,
+      posts: currentFeed.posts,
+      maxMB: prefs.offlineCacheMaxMB,
+      signal: controller.signal,
+      onProgress: (progress) => {
+        setDownloadProgress(progress);
+      },
+    }).finally(() => {
+      void refreshOfflineState();
+    });
+  };
+
+  const handleCancelDownload = () => {
+    downloadAbortRef.current?.abort();
+  };
+
+  const handleClearOfflineCache = () => {
+    downloadAbortRef.current?.abort();
+    setDownloadProgress(null);
+    void clearOfflineCache().then(() => {
+      void refreshOfflineState();
+    });
   };
 
   const navigateToFeed = (nextFeed: string, pushHistory = true) => {
@@ -199,7 +353,12 @@ export function App({ onViewOriginalReddit }: AppProps) {
     if (nextFeed !== '__HOME__' && sort === 'best') {
       setSort('hot');
     }
-    if (nextFeed !== '__HOME__' && nextFeed !== '__ALL__' && nextFeed !== '__SAVED__') {
+    if (
+      nextFeed !== '__HOME__' &&
+      nextFeed !== '__ALL__' &&
+      nextFeed !== '__SAVED__' &&
+      nextFeed !== '__OFFLINE__'
+    ) {
       setRecentSubreddits((prev) => recordRecentSubreddit(nextFeed, prev));
     }
     // Dismiss mobile thread overlay so user immediately sees the subreddit they jumped to
@@ -280,15 +439,6 @@ export function App({ onViewOriginalReddit }: AppProps) {
   }, [Boolean(selectedPost)]);
 
   const resolvedTheme = resolveTheme(prefs.theme);
-  const feedTitle = searchQuery
-    ? `Search: "${searchQuery}"`
-    : selectedFeed === '__HOME__'
-    ? 'My Home'
-    : selectedFeed === '__ALL__'
-    ? 'All Followed'
-    : selectedFeed === '__SAVED__'
-    ? 'Saved Posts'
-    : `r/${selectedFeed}`;
 
   return (
     <div
@@ -300,11 +450,17 @@ export function App({ onViewOriginalReddit }: AppProps) {
         isOpen={sidebarOpen}
         selectedFeed={selectedFeed}
         savedCount={savedPosts.length}
+        offlineStats={offlineStats}
+        downloadProgress={downloadProgress}
+        canDownloadCurrentFeed={!effectiveOffline && !isOfflineLibrary && currentFeed.posts.length > 0}
         prefs={prefs}
         onSelectFeed={(f) => navigateToFeed(f)}
         onAddSubreddit={handleAddSubreddit}
         onRemoveSubreddit={handleRemoveSubreddit}
         onUpdatePrefs={handleUpdatePrefs}
+        onDownloadCurrentFeed={handleDownloadCurrentFeed}
+        onCancelDownload={handleCancelDownload}
+        onClearOfflineCache={handleClearOfflineCache}
         onCloseMobile={() => setSidebarOpen(false)}
         onViewOriginalReddit={onViewOriginalReddit}
       />
@@ -315,6 +471,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
           title={feedTitle}
           isHomeFeed={selectedFeed === '__HOME__'}
           isSavedFeed={isSavedFeed}
+          isOfflineLibrary={isOfflineLibrary}
           hasThread={Boolean(selectedPost)}
           currentSubreddit={currentSubreddit}
           isCurrentSubFollowed={isCurrentSubFollowed}
@@ -325,6 +482,10 @@ export function App({ onViewOriginalReddit }: AppProps) {
           muteAll={prefs.muteAll}
           autoPlayVideos={prefs.autoPlayVideos}
           showVideoTimeline={prefs.showVideoTimeline}
+          offlineMode={prefs.offlineMode}
+          isBrowserOffline={isBrowserOffline}
+          cachedThreadIds={offlineStats.cachedThreadIds}
+          downloadProgress={downloadProgress}
           hideRead={hideRead}
           searchQuery={searchQuery}
           selectedPostId={selectedPost?.id ?? null}
@@ -341,6 +502,8 @@ export function App({ onViewOriginalReddit }: AppProps) {
           onToggleFollowCurrentSub={handleToggleFollowCurrentSub}
           onToggleMuteAll={handleToggleMuteAll}
           onToggleHideRead={() => setHideRead((v) => !v)}
+          onDisableOfflineMode={() => handleUpdatePrefs({ ...prefs, offlineMode: false })}
+          onCancelDownload={handleCancelDownload}
           onSearchSubmit={(q) => setSearchQuery(q)}
           onChangeSort={(s) => setSort(s)}
           onSelectPost={handleSelectPost}
@@ -356,11 +519,14 @@ export function App({ onViewOriginalReddit }: AppProps) {
           hideAutoMod={prefs.hideAutoMod}
           muteAll={prefs.muteAll}
           showVideoTimeline={prefs.showVideoTimeline}
+          offlineMode={effectiveOffline}
+          offlineCacheMaxMB={prefs.offlineCacheMaxMB}
           isSaved={Boolean(selectedPost && savedPostIds.has(selectedPost.id))}
           onToggleMuteAll={handleToggleMuteAll}
           onToggleSavePost={handleToggleSavePost}
           onNavigateSubreddit={(sub) => navigateToFeed(sub)}
           onOpenLightbox={(images, index, title) => setLightbox({ images, index, title })}
+          onCacheUpdated={() => void refreshOfflineState()}
           onClose={() => setSelectedPost(null)}
         />
       </main>
@@ -380,6 +546,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
           images={lightbox.images}
           initialIndex={lightbox.index}
           title={lightbox.title}
+          offlineMode={effectiveOffline}
           onClose={() => setLightbox(null)}
         />
       )}

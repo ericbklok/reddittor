@@ -1,5 +1,7 @@
 import { useState } from 'preact/hooks';
 import { fetchSubscribedSubreddits } from '../fetcher';
+import { formatBytes, type OfflineCacheStats } from '../offlineCache';
+import type { OfflineDownloadProgress } from '../offlineDownloader';
 import {
   exportSettingsJson,
   importSettingsJson,
@@ -10,13 +12,19 @@ import type { DensityMode, ThemeMode, UserPreferences } from '../types';
 
 export interface SubredditSidebarProps {
   isOpen: boolean;
-  selectedFeed: string; // "__HOME__", "__ALL__", "__SAVED__", or subreddit name
+  selectedFeed: string; // "__HOME__", "__ALL__", "__SAVED__", "__OFFLINE__", or subreddit name
   savedCount: number;
+  offlineStats: OfflineCacheStats;
+  downloadProgress: OfflineDownloadProgress | null;
+  canDownloadCurrentFeed: boolean;
   prefs: UserPreferences;
   onSelectFeed: (feed: string) => void;
   onAddSubreddit: (sub: string) => void;
   onRemoveSubreddit: (sub: string) => void;
   onUpdatePrefs: (next: UserPreferences) => void;
+  onDownloadCurrentFeed: () => void;
+  onCancelDownload: () => void;
+  onClearOfflineCache: () => void;
   onCloseMobile: () => void;
   onViewOriginalReddit: () => void;
 }
@@ -25,11 +33,17 @@ export function SubredditSidebar({
   isOpen,
   selectedFeed,
   savedCount,
+  offlineStats,
+  downloadProgress,
+  canDownloadCurrentFeed,
   prefs,
   onSelectFeed,
   onAddSubreddit,
   onRemoveSubreddit,
   onUpdatePrefs,
+  onDownloadCurrentFeed,
+  onCancelDownload,
+  onClearOfflineCache,
   onCloseMobile,
   onViewOriginalReddit,
 }: SubredditSidebarProps) {
@@ -133,7 +147,7 @@ export function SubredditSidebar({
         <div class="rd-sidebar-header">
           <div style="display: flex; align-items: baseline; gap: 6px;">
             <span class="rd-logo">reddittor</span>
-            <span style="font-size: 11px; color: var(--text-dim);">v0.6.1</span>
+            <span style="font-size: 11px; color: var(--text-dim);">v0.7.0</span>
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
             <button type="button" class="rd-btn sm ghost" onClick={onViewOriginalReddit} title="Temporarily view standard Reddit">
@@ -194,6 +208,16 @@ export function SubredditSidebar({
             <span class="rd-sub-name">⭐ Saved Posts ({savedCount})</span>
           </div>
 
+          <div
+            class={`rd-sub-item${selectedFeed === '__OFFLINE__' ? ' selected' : ''}`}
+            onClick={() => {
+              onSelectFeed('__OFFLINE__');
+              onCloseMobile();
+            }}
+          >
+            <span class="rd-sub-name">✈ Offline Library ({offlineStats.threadCount})</span>
+          </div>
+
           {prefs.followedSubreddits.map((sub) => (
             <div
               key={sub}
@@ -220,9 +244,100 @@ export function SubredditSidebar({
         </div>
 
         <div class="rd-sidebar-footer">
+          <div class="rd-offline-card">
+            <label class="rd-row" style="cursor: pointer; font-weight: 600;">
+              <span>✈ Offline Mode</span>
+              <input
+                type="checkbox"
+                checked={prefs.offlineMode}
+                onChange={(e) =>
+                  onUpdatePrefs({ ...prefs, offlineMode: (e.target as HTMLInputElement).checked })
+                }
+              />
+            </label>
+
+            <div style="display: flex; gap: 6px;">
+              {downloadProgress?.active ? (
+                <button
+                  type="button"
+                  class="rd-btn sm"
+                  style="flex: 1;"
+                  onClick={onCancelDownload}
+                >
+                  ⏹ Stop ({downloadProgress.done}/{downloadProgress.total})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  class="rd-btn sm primary"
+                  style="flex: 1;"
+                  disabled={!canDownloadCurrentFeed}
+                  onClick={onDownloadCurrentFeed}
+                  title="Download current feed's posts, comments, and images for offline reading"
+                >
+                  ⬇ Download Feed
+                </button>
+              )}
+              <button
+                type="button"
+                class="rd-btn sm"
+                disabled={offlineStats.totalBytes === 0 || Boolean(downloadProgress?.active)}
+                onClick={onClearOfflineCache}
+                title="Clear offline cache"
+              >
+                Clear
+              </button>
+            </div>
+
+            {downloadProgress?.status && (
+              <div style="font-size: 11.5px; color: var(--op-text); line-height: 1.3;">
+                {downloadProgress.status}
+              </div>
+            )}
+
+            <div style="display: flex; flex-direction: column; gap: 3px;">
+              <div class="rd-row" style="font-size: 12px;">
+                <span>Cache Limit</span>
+                <span style="color: var(--text-muted); font-variant-numeric: tabular-nums;">
+                  {formatBytes(offlineStats.totalBytes)} / {prefs.offlineCacheMaxMB} MB
+                </span>
+              </div>
+              <div class="rd-progress-track">
+                <div
+                  class="rd-progress-fill"
+                  style={`width: ${Math.min(
+                    100,
+                    Math.round(
+                      (offlineStats.totalBytes / Math.max(1, prefs.offlineCacheMaxMB * 1024 * 1024)) *
+                        100
+                    )
+                  )}%;`}
+                />
+              </div>
+              <input
+                type="range"
+                class="rd-slider"
+                min={20}
+                max={500}
+                step={10}
+                value={prefs.offlineCacheMaxMB}
+                aria-label="Offline cache size limit in megabytes"
+                onInput={(e) =>
+                  onUpdatePrefs({
+                    ...prefs,
+                    offlineCacheMaxMB: Number((e.target as HTMLInputElement).value),
+                  })
+                }
+              />
+              <div style="font-size: 11px; color: var(--text-dim); line-height: 1.3;">
+                {offlineStats.threadCount} threads · {offlineStats.mediaCount} images · Keep this tab open when going offline.
+              </div>
+            </div>
+          </div>
+
           <button
             type="button"
-            class="rd-btn sm primary"
+            class="rd-btn sm"
             disabled={syncingSubs}
             onClick={() => void handleImportFromReddit()}
           >

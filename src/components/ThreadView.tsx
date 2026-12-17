@@ -7,6 +7,7 @@ import {
   spliceMoreComments,
 } from '../commentTree';
 import { fetchMoreComments, fetchThread } from '../fetcher';
+import { getThreadFromCache, saveThreadToCache } from '../offlineCache';
 import type { CommentNode, CommentSort, MoreCommentsStub, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
 import { extractSubredditFromHref } from '../utils/links';
@@ -14,17 +15,21 @@ import { notifyScrollActivity, useDoubleTapGuard } from '../utils/touch';
 import { CommentItem } from './CommentItem';
 import { GalleryCarousel } from './GalleryCarousel';
 import { MediaPlayer } from './MediaPlayer';
+import { OfflineImg } from './OfflineImg';
 
 export interface ThreadViewProps {
   post: Post | null;
   hideAutoMod: boolean;
   muteAll: boolean;
   showVideoTimeline: boolean;
+  offlineMode: boolean;
+  offlineCacheMaxMB: number;
   isSaved: boolean;
   onToggleMuteAll: () => void;
   onToggleSavePost: (post: Post) => void;
   onNavigateSubreddit: (subreddit: string) => void;
   onOpenLightbox: (images: string[], index: number, title: string) => void;
+  onCacheUpdated: () => void;
   onClose: () => void;
 }
 
@@ -41,11 +46,14 @@ export function ThreadView({
   hideAutoMod,
   muteAll,
   showVideoTimeline,
+  offlineMode,
+  offlineCacheMaxMB,
   isSaved,
   onToggleMuteAll,
   onToggleSavePost,
   onNavigateSubreddit,
   onOpenLightbox,
+  onCacheUpdated,
   onClose,
 }: ThreadViewProps) {
   const [fullPost, setFullPost] = useState<Post | null>(post);
@@ -88,23 +96,57 @@ export function ThreadView({
     setLoading(true);
     setError(null);
 
-    fetchThread(post, sort, controller.signal)
-      .then((data) => {
+    const preferOffline =
+      offlineMode || (typeof navigator !== 'undefined' && navigator.onLine === false);
+
+    const load = async () => {
+      if (preferOffline) {
+        const cached = await getThreadFromCache(post.id);
+        if (controller.signal.aborted) return;
+        if (cached) {
+          setFullPost(cached.data.post ?? post);
+          setComments(cached.data.comments);
+          setTopLevelMoreStubs(cached.data.topLevelMoreStubs);
+          setLoading(false);
+          return;
+        }
+        setComments([]);
+        setTopLevelMoreStubs([]);
+        setError('This thread has not been downloaded for offline viewing yet.');
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const data = await fetchThread(post, sort, controller.signal);
         if (controller.signal.aborted) return;
         setFullPost(data.post ?? post);
         setComments(data.comments);
         setTopLevelMoreStubs(data.topLevelMoreStubs);
-      })
-      .catch((err: unknown) => {
+        // Passively cache thread for offline reading
+        void saveThreadToCache(post.id, sort, data, offlineCacheMaxMB).then(() => {
+          onCacheUpdated();
+        });
+      } catch (err: unknown) {
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Failed to load comments.');
-      })
-      .finally(() => {
+        // Fallback to cached thread if network failed
+        const cached = await getThreadFromCache(post.id);
+        if (controller.signal.aborted) return;
+        if (cached) {
+          setFullPost(cached.data.post ?? post);
+          setComments(cached.data.comments);
+          setTopLevelMoreStubs(cached.data.topLevelMoreStubs);
+        } else {
+          setError(err instanceof Error ? err.message : 'Failed to load comments.');
+        }
+      } finally {
         if (!controller.signal.aborted) setLoading(false);
-      });
+      }
+    };
 
+    void load();
     return () => controller.abort();
-  }, [post?.id, sort]);
+  }, [post?.id, sort, offlineMode]);
 
   const opAuthor = fullPost?.author ?? post?.author;
 
@@ -402,15 +444,17 @@ export function ThreadView({
                       images={activePost.mediaUrls}
                       title={activePost.title}
                       inThread
+                      offlineMode={offlineMode}
                       onOpenLightbox={onOpenLightbox}
                     />
                   )}
 
                   {activePost.mediaUrls.length === 1 && (
                     <div class="rd-card-media" style="margin: 10px 0;">
-                      <img
+                      <OfflineImg
                         class="rd-media-img"
                         src={activePost.mediaUrls[0]}
+                        preferOffline={offlineMode}
                         alt=""
                         loading="lazy"
                         style="cursor: zoom-in;"

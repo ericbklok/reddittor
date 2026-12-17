@@ -97,4 +97,6 @@ export interface UserPreferences {
   showVideoTimeline: boolean;
   hideAutoMod: boolean;
   hideNsfw: boolean;
+  offlineMode: boolean;
+  offlineCacheMaxMB: number;
 }

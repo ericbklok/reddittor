@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { OfflineDownloadProgress } from '../offlineDownloader';
 import { loadScrollBookmarks, saveScrollBookmark } from '../storage';
 import type { DensityMode, FeedSort, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
 import { notifyScrollActivity, useDoubleTapGuard } from '../utils/touch';
 import { GalleryCarousel } from './GalleryCarousel';
 import { MediaPlayer } from './MediaPlayer';
+import { OfflineImg } from './OfflineImg';
 
 export interface FeedViewProps {
   feedKey: string;
   title: string;
   isHomeFeed: boolean;
   isSavedFeed: boolean;
+  isOfflineLibrary: boolean;
   hasThread: boolean;
   currentSubreddit: string | null;
   isCurrentSubFollowed: boolean;
@@ -21,6 +24,10 @@ export interface FeedViewProps {
   muteAll: boolean;
   autoPlayVideos: boolean;
   showVideoTimeline: boolean;
+  offlineMode: boolean;
+  isBrowserOffline: boolean;
+  cachedThreadIds: Set<string>;
+  downloadProgress: OfflineDownloadProgress | null;
   hideRead: boolean;
   searchQuery: string;
   selectedPostId: string | null;
@@ -37,6 +44,8 @@ export interface FeedViewProps {
   onToggleFollowCurrentSub: () => void;
   onToggleMuteAll: () => void;
   onToggleHideRead: () => void;
+  onDisableOfflineMode: () => void;
+  onCancelDownload: () => void;
   onSearchSubmit: (query: string) => void;
   onChangeSort: (sort: FeedSort) => void;
   onSelectPost: (post: Post) => void;
@@ -75,6 +84,7 @@ export function FeedView({
   title,
   isHomeFeed,
   isSavedFeed,
+  isOfflineLibrary,
   hasThread,
   currentSubreddit,
   isCurrentSubFollowed,
@@ -85,6 +95,10 @@ export function FeedView({
   muteAll,
   autoPlayVideos,
   showVideoTimeline,
+  offlineMode,
+  isBrowserOffline,
+  cachedThreadIds,
+  downloadProgress,
   hideRead,
   searchQuery,
   selectedPostId,
@@ -101,6 +115,8 @@ export function FeedView({
   onToggleFollowCurrentSub,
   onToggleMuteAll,
   onToggleHideRead,
+  onDisableOfflineMode,
+  onCancelDownload,
   onSearchSubmit,
   onChangeSort,
   onSelectPost,
@@ -438,7 +454,7 @@ export function FeedView({
             </form>
           )}
 
-          {!isSavedFeed && !searchQuery && (
+          {!isSavedFeed && !isOfflineLibrary && !searchQuery && (
             <div class="rd-sort-bar" role="tablist" aria-label="Sort posts">
               {sortOptions.map((opt) => (
                 <button
@@ -453,6 +469,39 @@ export function FeedView({
             </div>
           )}
         </div>
+
+        {(offlineMode || isBrowserOffline) && (
+          <div class="rd-offline-banner" role="status">
+            <span>
+              ✈ {isBrowserOffline ? 'Device Offline — reading from cache' : 'Offline Mode — reading cached feeds & threads'}
+            </span>
+            {offlineMode && !isBrowserOffline && (
+              <button type="button" class="rd-btn sm" onClick={onDisableOfflineMode}>
+                Go Online
+              </button>
+            )}
+          </div>
+        )}
+
+        {downloadProgress?.active && (
+          <div class="rd-download-banner" role="status">
+            <div class="rd-row">
+              <span>{downloadProgress.status}</span>
+              <button type="button" class="rd-btn sm" onClick={onCancelDownload}>
+                Stop
+              </button>
+            </div>
+            <div class="rd-progress-track">
+              <div
+                class="rd-progress-fill"
+                style={`width: ${Math.min(
+                  100,
+                  Math.round((downloadProgress.done / Math.max(1, downloadProgress.total)) * 100)
+                )}%;`}
+              />
+            </div>
+          </div>
+        )}
 
         <div class="rd-feed-inner">
           {loading && visiblePosts.length === 0 && (
@@ -475,6 +524,8 @@ export function FeedView({
               <div>
                 {isSavedFeed
                   ? 'No saved posts yet. Tap ☆ on any post to bookmark it locally.'
+                  : isOfflineLibrary
+                  ? 'No downloaded posts yet. Open the sidebar (☰) and tap "⬇ Download Feed" to save posts, comments, and photos for offline viewing.'
                   : hideRead && posts.length > 0
                   ? 'All loaded posts have been read.'
                   : 'No posts found for this feed.'}
@@ -484,7 +535,7 @@ export function FeedView({
                   {diagnostic}
                 </div>
               )}
-              {!isSavedFeed && (
+              {!isSavedFeed && !isOfflineLibrary && (
                 <button type="button" class="rd-btn sm" onClick={hideRead && posts.length > 0 ? onToggleHideRead : onRefresh}>
                   {hideRead && posts.length > 0 ? 'Show Read Posts' : 'Refresh'}
                 </button>
@@ -495,6 +546,7 @@ export function FeedView({
           {visiblePosts.map((post) => {
             const isRead = readPostIds.has(post.id);
             const isSaved = savedPostIds.has(post.id);
+            const isCachedOffline = cachedThreadIds.has(post.id);
             const isSelected = selectedPostId === post.id;
             const hasPlayableVideo = Boolean(post.videoHlsUrl || post.videoUrl);
             // Only use verified high-res mediaUrls[0] for full-width cards (never blow up low-res thumbnails)
@@ -558,6 +610,7 @@ export function FeedView({
                     <GalleryCarousel
                       images={post.mediaUrls}
                       title={post.title}
+                      offlineMode={offlineMode || isBrowserOffline}
                       onOpenLightbox={onOpenLightbox}
                     />
                   )}
@@ -575,9 +628,10 @@ export function FeedView({
                         singleImgTap.onClick(e);
                       }}
                     >
-                      <img
+                      <OfflineImg
                         class="rd-card-img"
                         src={heroUrl}
+                        preferOffline={offlineMode || isBrowserOffline}
                         alt=""
                         loading="lazy"
                         onLoad={(e) => {
@@ -611,6 +665,11 @@ export function FeedView({
                   <div class="rd-post-stats">
                     <span>▲ {formatScore(post.score)}</span>
                     <span>💬 {post.commentCount ?? '•'}</span>
+                    {isCachedOffline && (
+                      <span class="rd-cached-dot" title="Available offline">
+                        ⬇ Offline
+                      </span>
+                    )}
                     <button
                       type="button"
                       class="rd-btn sm ghost"
@@ -641,13 +700,19 @@ export function FeedView({
                 </div>
 
                 {isCompact && compactThumb && (
-                  <img class="rd-thumb" src={compactThumb} alt="" loading="lazy" />
+                  <OfflineImg
+                    class="rd-thumb"
+                    src={compactThumb}
+                    preferOffline={offlineMode || isBrowserOffline}
+                    alt=""
+                    loading="lazy"
+                  />
                 )}
               </article>
             );
           })}
 
-          {!isSavedFeed && posts.length > 0 && hasMore && (
+          {!isSavedFeed && !isOfflineLibrary && posts.length > 0 && hasMore && (
             <div class="rd-load-more" ref={sentinelRef}>
               <button type="button" class="rd-btn" onClick={onLoadMore} disabled={loadingMore}>
                 {loadingMore ? 'Loading more posts…' : 'Load more posts'}

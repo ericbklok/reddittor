@@ -19,11 +19,18 @@ export const DEFAULT_PREFS: UserPreferences = {
   showVideoTimeline: true,
   hideAutoMod: false,
   hideNsfw: false,
+  offlineMode: false,
+  offlineCacheMaxMB: 100,
 };
 
 function clampImageHeight(val: unknown): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return DEFAULT_PREFS.imageMaxHeight;
   return Math.max(180, Math.min(760, Math.round(val)));
+}
+
+export function clampOfflineCacheMaxMB(val: unknown): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return DEFAULT_PREFS.offlineCacheMaxMB;
+  return Math.max(20, Math.min(500, Math.round(val / 10) * 10));
 }
 
 function safeGetItem(key: string): string | null {
@@ -76,6 +83,8 @@ export function loadPreferences(): UserPreferences {
           : DEFAULT_PREFS.showVideoTimeline,
       hideAutoMod: Boolean(parsed.hideAutoMod),
       hideNsfw: Boolean(parsed.hideNsfw),
+      offlineMode: Boolean(parsed.offlineMode),
+      offlineCacheMaxMB: clampOfflineCacheMaxMB(parsed.offlineCacheMaxMB),
     };
   } catch {
     return { ...DEFAULT_PREFS, followedSubreddits: [...DEFAULT_PREFS.followedSubreddits] };
@@ -162,6 +171,8 @@ export function importSettingsJson(jsonText: string): UserPreferences | null {
           : DEFAULT_PREFS.showVideoTimeline,
       hideAutoMod: Boolean(source.hideAutoMod),
       hideNsfw: Boolean(source.hideNsfw),
+      offlineMode: Boolean(source.offlineMode),
+      offlineCacheMaxMB: clampOfflineCacheMaxMB(source.offlineCacheMaxMB),
     };
   } catch {
     return null;

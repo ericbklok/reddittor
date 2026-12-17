@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { OfflineImg } from './OfflineImg';
 
 export interface LightboxProps {
   images: string[];
   initialIndex?: number;
   title?: string;
+  offlineMode?: boolean;
   onClose: () => void;
 }
 
-export function Lightbox({ images, initialIndex = 0, title, onClose }: LightboxProps) {
+export function Lightbox({ images, initialIndex = 0, title, offlineMode = false, onClose }: LightboxProps) {
   const [index, setIndex] = useState(Math.max(0, Math.min(initialIndex, images.length - 1)));
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -88,7 +90,7 @@ export function Lightbox({ images, initialIndex = 0, title, onClose }: LightboxP
           </button>
         )}
 
-        <img class="rd-lightbox-img" src={currentUrl} alt="" />
+        <OfflineImg class="rd-lightbox-img" src={currentUrl} preferOffline={offlineMode} alt="" />
 
         {images.length > 1 && index < images.length - 1 && (
           <button
