@@ -133,7 +133,7 @@ export function SubredditSidebar({
         <div class="rd-sidebar-header">
           <div style="display: flex; align-items: baseline; gap: 6px;">
             <span class="rd-logo">reddittor</span>
-            <span style="font-size: 11px; color: var(--text-dim);">v0.5.6</span>
+            <span style="font-size: 11px; color: var(--text-dim);">v0.6.0</span>
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
             <button type="button" class="rd-btn sm ghost" onClick={onViewOriginalReddit} title="Temporarily view standard Reddit">

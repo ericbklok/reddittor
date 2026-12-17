@@ -11,6 +11,7 @@ export interface FeedViewProps {
   title: string;
   isHomeFeed: boolean;
   isSavedFeed: boolean;
+  hasThread: boolean;
   currentSubreddit: string | null;
   isCurrentSubFollowed: boolean;
   canGoBack: boolean;
@@ -74,6 +75,7 @@ export function FeedView({
   title,
   isHomeFeed,
   isSavedFeed,
+  hasThread,
   currentSubreddit,
   isCurrentSubFollowed,
   canGoBack,
@@ -114,6 +116,7 @@ export function FeedView({
   const saveTimerRef = useRef<number | null>(null);
   const loadMoreRef = useRef(onLoadMore);
   loadMoreRef.current = onLoadMore;
+  const lastModeRef = useRef<boolean>(false);
 
   const [showSearchBar, setShowSearchBar] = useState(Boolean(searchQuery));
   const [searchDraft, setSearchDraft] = useState(searchQuery);
@@ -123,39 +126,107 @@ export function FeedView({
     if (p) onOpenLightbox(p.mediaUrls, 0, p.title);
   });
 
+  // In single-column mode (or mobile), we scroll `window` so iOS/iPadOS Safari auto-collapses its toolbar.
+  // On iPad (>= 840px) with a thread open, we switch to independent inner scrolling.
+  const isSplitPaneScroll = hasThread && typeof window !== 'undefined' && window.innerWidth >= 840;
+
   useEffect(() => {
     setSearchDraft(searchQuery);
     if (!searchQuery) setShowSearchBar(false);
   }, [searchQuery, feedKey]);
 
-  // Restore saved scroll position once posts for this feedKey are loaded
-  useEffect(() => {
-    if (loading || posts.length === 0) return;
-    if (restoredForKey.current === feedKey) return;
-    restoredForKey.current = feedKey;
+  const recordScrollPosition = () => {
+    notifyScrollActivity();
+    const el = scrollRef.current;
+    if (!el) return;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      const cards = el.querySelectorAll<HTMLElement>('[data-post-id]');
+      let topPostId: string | undefined;
+      if (isSplitPaneScroll) {
+        for (const card of Array.from(cards)) {
+          if (card.offsetTop + card.offsetHeight >= el.scrollTop + 8) {
+            topPostId = card.dataset.postId;
+            break;
+          }
+        }
+        saveScrollBookmark(feedKey, {
+          scrollTop: el.scrollTop,
+          topPostId,
+          savedAt: Date.now(),
+        });
+      } else {
+        for (const card of Array.from(cards)) {
+          const rect = card.getBoundingClientRect();
+          if (rect.bottom >= 100) {
+            topPostId = card.dataset.postId;
+            break;
+          }
+        }
+        saveScrollBookmark(feedKey, {
+          scrollTop: window.scrollY,
+          topPostId,
+          savedAt: Date.now(),
+        });
+      }
+    }, 180);
+  };
 
+  // Listen to window scroll when in window-scroll mode
+  useEffect(() => {
+    if (isSplitPaneScroll) return;
+    const onWinScroll = () => recordScrollPosition();
+    window.addEventListener('scroll', onWinScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onWinScroll);
+  }, [isSplitPaneScroll, feedKey]);
+
+  const restoreSavedPosition = () => {
     const bookmarks = loadScrollBookmarks();
     const saved = bookmarks[feedKey];
     const el = scrollRef.current;
     if (!el || !saved) return;
 
     requestAnimationFrame(() => {
-      if (saved.topPostId) {
-        const targetCard = el.querySelector(`[data-post-id="${CSS.escape(saved.topPostId)}"]`) as HTMLElement | null;
-        if (targetCard) {
-          el.scrollTop = targetCard.offsetTop;
-          return;
-        }
+      const targetCard = saved.topPostId
+        ? (el.querySelector(`[data-post-id="${CSS.escape(saved.topPostId)}"]`) as HTMLElement | null)
+        : null;
+
+      if (isSplitPaneScroll) {
+        el.scrollTop = targetCard ? targetCard.offsetTop : saved.scrollTop;
+      } else if (targetCard) {
+        const y = Math.max(0, targetCard.getBoundingClientRect().top + window.scrollY - 104);
+        window.scrollTo(0, y);
+      } else {
+        window.scrollTo(0, saved.scrollTop);
       }
-      el.scrollTop = saved.scrollTop;
     });
+  };
+
+  // Restore saved scroll position once posts for this feedKey are loaded
+  useEffect(() => {
+    if (loading || posts.length === 0) return;
+    if (restoredForKey.current === feedKey) return;
+    restoredForKey.current = feedKey;
+    restoreSavedPosition();
   }, [feedKey, loading, posts.length]);
+
+  // Sync scroll position smoothly when switching between single-column window scroll and iPad 2-column split
+  useEffect(() => {
+    if (lastModeRef.current === isSplitPaneScroll) return;
+    lastModeRef.current = isSplitPaneScroll;
+    if (posts.length > 0) {
+      restoreSavedPosition();
+    }
+  }, [isSplitPaneScroll]);
 
   // Infinite scroll: trigger onLoadMore smoothly 400px before bottom
   useEffect(() => {
-    const root = scrollRef.current;
     const sentinel = sentinelRef.current;
-    if (!root || !sentinel || !hasMore || loading || loadingMore || error) return;
+    if (!sentinel || !hasMore || loading || loadingMore || error) return;
+    const root = isSplitPaneScroll ? scrollRef.current : null;
+    if (isSplitPaneScroll && !root) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -168,30 +239,12 @@ export function FeedView({
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasMore, loading, loadingMore, error, posts.length]);
+  }, [hasMore, loading, loadingMore, error, posts.length, isSplitPaneScroll]);
 
   const handleScroll = () => {
-    notifyScrollActivity();
-    const el = scrollRef.current;
-    if (!el) return;
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
+    if (isSplitPaneScroll) {
+      recordScrollPosition();
     }
-    saveTimerRef.current = window.setTimeout(() => {
-      const cards = el.querySelectorAll<HTMLElement>('[data-post-id]');
-      let topPostId: string | undefined;
-      for (const card of Array.from(cards)) {
-        if (card.offsetTop + card.offsetHeight >= el.scrollTop + 8) {
-          topPostId = card.dataset.postId;
-          break;
-        }
-      }
-      saveScrollBookmark(feedKey, {
-        scrollTop: el.scrollTop,
-        topPostId,
-        savedAt: Date.now(),
-      });
-    }, 200);
   };
 
   const sortOptions = isHomeFeed ? HOME_SORT_OPTIONS : SUB_SORT_OPTIONS;
@@ -206,7 +259,8 @@ export function FeedView({
 
   return (
     <section class="rd-feed-pane" aria-label="Post Feed">
-      <header class="rd-header">
+      <div class="rd-feed-sticky-top">
+        <header class="rd-header">
         <button type="button" class="rd-btn ghost" onClick={onOpenSidebar} aria-label="Open Subreddits">
           ☰
         </button>
@@ -337,6 +391,7 @@ export function FeedView({
           ))}
         </div>
       )}
+      </div>
 
       <div class="rd-scroll" ref={scrollRef} onScroll={handleScroll}>
         <div class="rd-feed-inner">

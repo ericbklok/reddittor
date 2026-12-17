@@ -266,6 +266,19 @@ export function App({ onViewOriginalReddit }: AppProps) {
     handleUpdatePrefs({ ...prefs, muteAll: !prefs.muteAll });
   };
 
+  // On narrow screens (< 840px), lock background window scroll while the slide-over thread is open
+  useEffect(() => {
+    const isNarrow = window.innerWidth < 840;
+    if (selectedPost && isNarrow) {
+      document.documentElement.style.overflow = 'hidden';
+      return () => {
+        document.documentElement.style.overflow = '';
+      };
+    }
+    document.documentElement.style.overflow = '';
+    return undefined;
+  }, [Boolean(selectedPost)]);
+
   const resolvedTheme = resolveTheme(prefs.theme);
   const feedTitle = searchQuery
     ? `Search: "${searchQuery}"`
@@ -279,7 +292,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
 
   return (
     <div
-      class="rd-app"
+      class={`rd-app${selectedPost ? ' has-thread' : ''}`}
       data-theme={resolvedTheme}
       style={`--card-img-max-h: ${prefs.imageMaxHeight}px;`}
     >
@@ -302,6 +315,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
           title={feedTitle}
           isHomeFeed={selectedFeed === '__HOME__'}
           isSavedFeed={isSavedFeed}
+          hasThread={Boolean(selectedPost)}
           currentSubreddit={currentSubreddit}
           isCurrentSubFollowed={isCurrentSubFollowed}
           canGoBack={feedHistory.length > 0}

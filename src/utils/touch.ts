@@ -27,6 +27,7 @@ export function useTapGuard(onCleanTap: (e: MouseEvent) => void) {
     t: number;
     scrollTop: number;
     scrollLeft: number;
+    windowY: number;
     moved: boolean;
     wasScrolling: boolean;
   } | null>(null);
@@ -44,6 +45,7 @@ export function useTapGuard(onCleanTap: (e: MouseEvent) => void) {
       t: now,
       scrollTop: scrollContainer?.scrollTop ?? 0,
       scrollLeft: carouselTrack?.scrollLeft ?? 0,
+      windowY: window.scrollY,
       moved: false,
       wasScrolling: now - lastScrollTimestamp < SCROLL_COOLDOWN_MS,
     };
@@ -80,6 +82,7 @@ export function useTapGuard(onCleanTap: (e: MouseEvent) => void) {
       const scrollContainer = target?.closest('.rd-scroll') as HTMLElement | null;
       const carouselTrack = target?.closest('.rd-carousel-track') as HTMLElement | null;
       if (
+        Math.abs(window.scrollY - st.windowY) > 4 ||
         (scrollContainer && Math.abs(scrollContainer.scrollTop - st.scrollTop) > 4) ||
         (carouselTrack && Math.abs(carouselTrack.scrollLeft - st.scrollLeft) > 4)
       ) {

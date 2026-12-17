@@ -1,10 +1,7 @@
 export const APP_STYLES = `
 :host {
   all: initial;
-  position: fixed;
-  inset: 0;
-  z-index: 2147483647;
-  pointer-events: none;
+  display: block;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
@@ -39,14 +36,14 @@ export const APP_STYLES = `
   --depth-4: #a855f7;
   --depth-5: #ec4899;
 
-  position: fixed;
-  inset: 0;
-  z-index: 2147483647;
+  position: relative;
+  width: 100%;
+  min-height: 100dvh;
   pointer-events: auto;
   display: flex;
+  flex-direction: column;
   background: var(--bg);
   color: var(--text);
-  overflow: hidden;
   font-size: 15px;
   line-height: 1.45;
 }
@@ -111,10 +108,9 @@ export const APP_STYLES = `
   display: flex;
   min-width: 0;
   position: relative;
-  overflow: hidden;
 }
 
-/* Wide feed when no thread is open; clean 2-column split on iPad when a thread IS open */
+/* Single-column feed uses natural window scrolling so Safari auto-collapses its toolbar */
 .rd-feed-pane {
   flex: 1;
   display: flex;
@@ -123,17 +119,21 @@ export const APP_STYLES = `
   min-width: 0;
 }
 
+.rd-feed-sticky-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg-elevated);
+}
+
 .rd-main:not(.has-thread) .rd-feed-inner {
   width: 100%;
   max-width: 820px;
   margin: 0 auto;
 }
 
-.rd-main.has-thread .rd-feed-pane {
-  flex: 0 0 46%;
-  min-width: 360px;
-  max-width: 560px;
-  border-right: 1px solid var(--border);
+.rd-main:not(.has-thread) .rd-feed-pane .rd-scroll {
+  overflow: visible;
 }
 
 .rd-thread-pane {
@@ -149,13 +149,39 @@ export const APP_STYLES = `
   display: none;
 }
 
-/* Mobile / narrow viewport (< 840px): slide-over thread sheet */
+/* iPad / wide viewport (>= 840px) when a thread IS open: independent 2-column split */
+@media (min-width: 840px) {
+  .rd-app.has-thread {
+    position: fixed;
+    inset: 0;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .rd-app.has-thread .rd-main {
+    height: 100%;
+    overflow: hidden;
+  }
+  .rd-app.has-thread .rd-feed-pane {
+    flex: 0 0 46%;
+    min-width: 360px;
+    max-width: 560px;
+    border-right: 1px solid var(--border);
+    height: 100%;
+    overflow: hidden;
+  }
+  .rd-app.has-thread .rd-feed-sticky-top {
+    position: relative;
+  }
+  .rd-app.has-thread .rd-thread-pane {
+    height: 100%;
+    overflow: hidden;
+  }
+}
+
+/* Mobile / narrow viewport (< 840px): feed stays on window scroll, thread slides over */
 @media (max-width: 839px) {
-  .rd-main.has-thread .rd-feed-pane {
-    flex: 1 1 100%;
-    min-width: 0;
-    max-width: 100%;
-    border-right: none;
+  .rd-feed-pane .rd-scroll {
+    overflow: visible;
   }
   .rd-main:not(.has-thread) .rd-thread-pane,
   .rd-thread-pane {
@@ -163,6 +189,7 @@ export const APP_STYLES = `
     position: fixed;
     inset: 0;
     z-index: 30;
+    overflow: hidden;
     transform: translateX(102%);
     transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     box-shadow: -8px 0 32px rgba(0, 0, 0, 0.45);
