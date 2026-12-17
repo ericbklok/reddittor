@@ -147,7 +147,15 @@ export function SubredditSidebar({
         <div class="rd-sidebar-header">
           <div style="display: flex; align-items: baseline; gap: 6px;">
             <span class="rd-logo">reddittor</span>
-            <span style="font-size: 11px; color: var(--text-dim);">v0.7.4</span>
+            <a
+              href={`https://ericbklok.github.io/reddittor/?t=${Date.now()}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style="font-size: 11px; color: var(--op-text); text-decoration: none;"
+              title="Open cache-busted update page"
+            >
+              v0.7.5 ↻
+            </a>
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
             <button type="button" class="rd-btn sm ghost" onClick={onViewOriginalReddit} title="Temporarily view standard Reddit">

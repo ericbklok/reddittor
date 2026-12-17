@@ -48,6 +48,8 @@ const landingHtml = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
   <title>Reddittor — Clean Read-Only Reddit for iPhone &amp; iPad Safari</title>
   <style>
     body {
@@ -94,13 +96,13 @@ const landingHtml = `<!doctype html>
     <p>Ad-free, read-only Reddit client for iPhone &amp; iPad Safari — zero backend, zero ads, never forced back to the top of your feed, with collapsible comments and OP filtering.</p>
 
     <div class="card">
-      <h2>Install on iPhone &amp; iPad (Safari)</h2>
+      <h2>Install / Update on iPhone &amp; iPad (Safari)</h2>
       <ol>
-        <li>Install the free open-source <a href="https://apps.apple.com/us/app/userscripts/id1463298887">Userscripts</a> app from the App Store.</li>
-        <li>Enable it in <strong>Settings → Safari → Extensions → Userscripts</strong> and allow it on <code>reddit.com</code>.</li>
-        <li>Tap the button below in Safari, then tap the <strong>Userscripts</strong> extension icon and choose <strong>Tap to install</strong>:</li>
+        <li>Install <a href="https://apps.apple.com/app/stay-for-safari/id1591620171">Stay</a> (recommended) or <a href="https://apps.apple.com/us/app/userscripts/id1463298887">Userscripts</a> from the App Store.</li>
+        <li>Enable the extension in <strong>Settings → Safari → Extensions</strong> and allow it on <code>reddit.com</code>.</li>
+        <li>Tap the button below in Safari (cache-busted so you always get the latest build):</li>
       </ol>
-      <a class="btn" href="./reddittor.user.js?v=${pkg.version}">Install / Update reddittor.user.js (v${pkg.version})</a>
+      <a id="install-link" class="btn" href="./reddittor.user.js?v=${pkg.version}">Install / Update reddittor.user.js (v${pkg.version})</a>
     </div>
 
     <div class="card">
@@ -108,11 +110,19 @@ const landingHtml = `<!doctype html>
       <ul>
         <li><strong>Zero ads</strong> — promoted posts and "Open in app" nags are stripped out.</li>
         <li><strong>Persistent feed scroll</strong> — iPad split view and iPhone slide-over sheets keep your feed frozen where you left it.</li>
-        <li><strong>Followed subreddits</strong> — follow specific communities locally, plus JSON export/import to copy your list between iPhone &amp; iPad.</li>
+        <li><strong>Offline Mode</strong> — download feeds, comments, and images locally up to a configurable cache size.</li>
         <li><strong>Fast comment reading</strong> — tap to collapse threads, one-tap <strong>OP filter</strong> (with parent context), comment search, and floating next/prev top-level comment jump buttons.</li>
       </ul>
     </div>
   </main>
+  <script>
+    (function () {
+      var link = document.getElementById('install-link');
+      if (link) {
+        link.href = './reddittor.user.js?v=${pkg.version}&t=' + Date.now();
+      }
+    })();
+  </script>
 </body>
 </html>
 `;
