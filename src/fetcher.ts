@@ -98,6 +98,26 @@ export function buildJsonFeedUrl(target: FeedTarget, sort: FeedSort, after?: str
   return `${path}?${params.toString()}`;
 }
 
+export function buildSearchJsonUrl(
+  query: string,
+  subreddit?: string,
+  after?: string
+): string {
+  const params = new URLSearchParams({
+    q: query.trim(),
+    raw_json: '1',
+    limit: '25',
+    sr_detail: '1',
+    sort: 'relevance',
+  });
+  if (subreddit) {
+    params.set('restrict_sr', '1');
+  }
+  if (after) params.set('after', after);
+  const prefix = subreddit ? `/r/${encodeURIComponent(subreddit)}` : '';
+  return `${prefix}/search.json?${params.toString()}`;
+}
+
 export function buildThreadCommentsUrl(post: Post, sort: CommentSort): string {
   const base = post.permalink.startsWith('/') ? post.permalink : `/${post.permalink}`;
   const sep = base.includes('?') ? '&' : '?';
@@ -243,6 +263,27 @@ export async function fetchFeedPage(
   }
 
   return page;
+}
+
+export async function searchPosts(
+  query: string,
+  subreddit?: string,
+  nextPageUrl?: string | null,
+  signal?: AbortSignal
+): Promise<FeedPage> {
+  const url = nextPageUrl || buildSearchJsonUrl(query, subreddit);
+  const res = await fetchJsonSafe(url, signal);
+  if (res.ok && res.data) {
+    const parsed = parseJsonFeedListing(res.data, (after) =>
+      buildSearchJsonUrl(query, subreddit, after)
+    );
+    if (parsed) return parsed;
+  }
+  return {
+    posts: [],
+    nextPageUrl: null,
+    diagnostic: `Search:${res.status || 'err'}`,
+  };
 }
 
 export async function fetchThread(

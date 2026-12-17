@@ -847,4 +847,105 @@ export const APP_STYLES = `
 .rd-restore-fab:active {
   transform: scale(0.96);
 }
+
+/* Full-screen Gallery Lightbox */
+.rd-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.94);
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+}
+.rd-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+  background: rgba(15, 17, 21, 0.82);
+  color: #fff;
+  flex-shrink: 0;
+}
+.rd-lightbox-title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rd-lightbox-stage {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+}
+.rd-lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.rd-lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rd-lightbox-nav.prev { left: 12px; }
+.rd-lightbox-nav.next { right: 12px; }
+
+/* Jump Bar modal */
+.rd-jump-modal {
+  max-height: 75vh;
+}
+.rd-jump-list {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  max-height: 55vh;
+}
+.rd-jump-section {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  padding: 8px 10px 4px;
+}
+.rd-header-title-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  text-align: left;
+  cursor: pointer;
+  padding: 4px 2px;
+}
+.rd-sub-pill:hover {
+  border-color: var(--accent);
+}
+.rd-sub-pill:active {
+  opacity: 0.72;
+}
 `;

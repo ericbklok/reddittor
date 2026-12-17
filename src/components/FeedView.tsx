@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { loadScrollBookmarks, saveScrollBookmark } from '../storage';
 import type { DensityMode, FeedSort, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
@@ -8,21 +8,36 @@ export interface FeedViewProps {
   feedKey: string;
   title: string;
   isHomeFeed: boolean;
+  isSavedFeed: boolean;
+  currentSubreddit: string | null;
+  isCurrentSubFollowed: boolean;
+  canGoBack: boolean;
   posts: Post[];
   sort: FeedSort;
   density: DensityMode;
   muteAll: boolean;
+  hideRead: boolean;
+  searchQuery: string;
   selectedPostId: string | null;
   readPostIds: Set<string>;
+  savedPostIds: Set<string>;
   loading: boolean;
   loadingMore: boolean;
   error: string | null;
   diagnostic?: string;
   hasMore: boolean;
   onOpenSidebar: () => void;
+  onGoBack: () => void;
+  onOpenJumpBar: () => void;
+  onToggleFollowCurrentSub: () => void;
   onToggleMuteAll: () => void;
+  onToggleHideRead: () => void;
+  onSearchSubmit: (query: string) => void;
   onChangeSort: (sort: FeedSort) => void;
   onSelectPost: (post: Post) => void;
+  onToggleSavePost: (post: Post) => void;
+  onNavigateSubreddit: (subreddit: string) => void;
+  onOpenLightbox: (images: string[], index: number, title: string) => void;
   onRefresh: () => void;
   onLoadMore: () => void;
 }
@@ -54,21 +69,36 @@ export function FeedView({
   feedKey,
   title,
   isHomeFeed,
+  isSavedFeed,
+  currentSubreddit,
+  isCurrentSubFollowed,
+  canGoBack,
   posts,
   sort,
   density,
   muteAll,
+  hideRead,
+  searchQuery,
   selectedPostId,
   readPostIds,
+  savedPostIds,
   loading,
   loadingMore,
   error,
   diagnostic,
   hasMore,
   onOpenSidebar,
+  onGoBack,
+  onOpenJumpBar,
+  onToggleFollowCurrentSub,
   onToggleMuteAll,
+  onToggleHideRead,
+  onSearchSubmit,
   onChangeSort,
   onSelectPost,
+  onToggleSavePost,
+  onNavigateSubreddit,
+  onOpenLightbox,
   onRefresh,
   onLoadMore,
 }: FeedViewProps) {
@@ -78,6 +108,14 @@ export function FeedView({
   const saveTimerRef = useRef<number | null>(null);
   const loadMoreRef = useRef(onLoadMore);
   loadMoreRef.current = onLoadMore;
+
+  const [showSearchBar, setShowSearchBar] = useState(Boolean(searchQuery));
+  const [searchDraft, setSearchDraft] = useState(searchQuery);
+
+  useEffect(() => {
+    setSearchDraft(searchQuery);
+    if (!searchQuery) setShowSearchBar(false);
+  }, [searchQuery, feedKey]);
 
   // Restore saved scroll position once posts for this feedKey are loaded
   useEffect(() => {
@@ -145,6 +183,14 @@ export function FeedView({
   };
 
   const sortOptions = isHomeFeed ? HOME_SORT_OPTIONS : SUB_SORT_OPTIONS;
+  const visiblePosts = hideRead && !isSavedFeed
+    ? posts.filter((p) => !readPostIds.has(p.id) || p.id === selectedPostId)
+    : posts;
+
+  const handleSearchForm = (e: Event) => {
+    e.preventDefault();
+    onSearchSubmit(searchDraft.trim());
+  };
 
   return (
     <section class="rd-feed-pane" aria-label="Post Feed">
@@ -152,7 +198,71 @@ export function FeedView({
         <button type="button" class="rd-btn ghost" onClick={onOpenSidebar} aria-label="Open Subreddits">
           ☰
         </button>
-        <div class="rd-header-title">{title}</div>
+
+        {canGoBack && (
+          <button
+            type="button"
+            class="rd-btn sm"
+            onClick={onGoBack}
+            aria-label="Go back to previous feed"
+            title="Back to previous feed"
+          >
+            ←
+          </button>
+        )}
+
+        <button
+          type="button"
+          class="rd-header-title-btn"
+          onClick={onOpenJumpBar}
+          title="Quick jump to any subreddit"
+        >
+          {title} ▾
+        </button>
+
+        {currentSubreddit && (
+          <button
+            type="button"
+            class={`rd-btn sm${isCurrentSubFollowed ? ' active' : ' primary'}`}
+            onClick={onToggleFollowCurrentSub}
+            title={isCurrentSubFollowed ? `Unfollow r/${currentSubreddit}` : `Follow r/${currentSubreddit}`}
+          >
+            {isCurrentSubFollowed ? '✓' : '+ Follow'}
+          </button>
+        )}
+
+        {!isSavedFeed && (
+          <button
+            type="button"
+            class={`rd-btn sm${showSearchBar || searchQuery ? ' active' : ''}`}
+            onClick={() => {
+              if (showSearchBar && searchQuery) {
+                onSearchSubmit('');
+                setSearchDraft('');
+                setShowSearchBar(false);
+              } else {
+                setShowSearchBar((v) => !v);
+              }
+            }}
+            title="Search posts"
+            aria-label="Search posts"
+          >
+            🔍
+          </button>
+        )}
+
+        {!isSavedFeed && (
+          <button
+            type="button"
+            class={`rd-btn sm${hideRead ? ' active' : ''}`}
+            onClick={onToggleHideRead}
+            title={hideRead ? 'Showing unread only (tap to show all)' : 'Hide already-read posts'}
+            aria-label="Toggle hide read posts"
+          >
+            👁
+          </button>
+        )}
+
         <button
           type="button"
           class={`rd-btn sm${muteAll ? ' active' : ''}`}
@@ -160,29 +270,65 @@ export function FeedView({
           title={muteAll ? 'All videos muted (tap to unmute)' : 'Tap to mute all videos'}
           aria-label={muteAll ? 'Unmute all videos' : 'Mute all videos'}
         >
-          {muteAll ? '🔇 Muted' : '🔊 Sound'}
+          {muteAll ? '🔇' : '🔊'}
         </button>
-        <button type="button" class="rd-btn sm" onClick={onRefresh} disabled={loading} title="Refresh feed">
-          ↻
-        </button>
+
+        {!isSavedFeed && (
+          <button type="button" class="rd-btn sm" onClick={onRefresh} disabled={loading} title="Refresh feed">
+            ↻
+          </button>
+        )}
       </header>
 
-      <div class="rd-sort-bar" role="tablist" aria-label="Sort posts">
-        {sortOptions.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            class={`rd-pill${sort === opt.value ? ' active' : ''}`}
-            onClick={() => onChangeSort(opt.value)}
-          >
-            {opt.label}
+      {showSearchBar && !isSavedFeed && (
+        <form
+          onSubmit={handleSearchForm}
+          style="display: flex; gap: 6px; padding: 8px 12px; background: var(--bg-elevated); border-bottom: 1px solid var(--border);"
+        >
+          <input
+            type="search"
+            class="rd-input"
+            placeholder={currentSubreddit ? `Search in r/${currentSubreddit}…` : 'Search all of Reddit…'}
+            value={searchDraft}
+            onInput={(e) => setSearchDraft((e.target as HTMLInputElement).value)}
+          />
+          <button type="submit" class="rd-btn sm primary">
+            Search
           </button>
-        ))}
-      </div>
+          {searchQuery && (
+            <button
+              type="button"
+              class="rd-btn sm"
+              onClick={() => {
+                setSearchDraft('');
+                onSearchSubmit('');
+                setShowSearchBar(false);
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </form>
+      )}
+
+      {!isSavedFeed && !searchQuery && (
+        <div class="rd-sort-bar" role="tablist" aria-label="Sort posts">
+          {sortOptions.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              class={`rd-pill${sort === opt.value ? ' active' : ''}`}
+              onClick={() => onChangeSort(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div class="rd-scroll" ref={scrollRef} onScroll={handleScroll}>
         <div class="rd-feed-inner">
-          {loading && posts.length === 0 && (
+          {loading && visiblePosts.length === 0 && (
             <div class="rd-state">
               <div>Loading posts…</div>
             </div>
@@ -197,22 +343,31 @@ export function FeedView({
             </div>
           )}
 
-          {!loading && !error && posts.length === 0 && (
+          {!loading && !error && visiblePosts.length === 0 && (
             <div class="rd-state">
-              <div>No posts found for this feed.</div>
+              <div>
+                {isSavedFeed
+                  ? 'No saved posts yet. Tap ☆ on any post to bookmark it locally.'
+                  : hideRead && posts.length > 0
+                  ? 'All loaded posts have been read.'
+                  : 'No posts found for this feed.'}
+              </div>
               {diagnostic && (
                 <div style="font-size: 12px; color: var(--text-dim); font-family: ui-monospace, Menlo, monospace;">
                   {diagnostic}
                 </div>
               )}
-              <button type="button" class="rd-btn sm" onClick={onRefresh}>
-                Refresh
-              </button>
+              {!isSavedFeed && (
+                <button type="button" class="rd-btn sm" onClick={hideRead && posts.length > 0 ? onToggleHideRead : onRefresh}>
+                  {hideRead && posts.length > 0 ? 'Show Read Posts' : 'Refresh'}
+                </button>
+              )}
             </div>
           )}
 
-          {posts.map((post) => {
+          {visiblePosts.map((post) => {
             const isRead = readPostIds.has(post.id);
+            const isSaved = savedPostIds.has(post.id);
             const isSelected = selectedPostId === post.id;
             const hasPlayableVideo = Boolean(post.videoHlsUrl || post.videoUrl);
             // Only use verified high-res mediaUrls[0] for full-width cards (never blow up low-res thumbnails)
@@ -231,7 +386,15 @@ export function FeedView({
               >
                 <div class="rd-post-main">
                   <div class="rd-post-meta">
-                    <span class="rd-sub-pill">
+                    <button
+                      type="button"
+                      class="rd-sub-pill"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (post.subreddit) onNavigateSubreddit(post.subreddit);
+                      }}
+                      title={`Jump to r/${post.subreddit}`}
+                    >
                       {post.subredditIconUrl ? (
                         <img
                           class="rd-sub-icon"
@@ -246,7 +409,7 @@ export function FeedView({
                         <span class="rd-sub-icon-fallback">{post.subreddit.slice(0, 1) || 'r'}</span>
                       )}
                       <span>r/{post.subreddit}</span>
-                    </span>
+                    </button>
                     <span>u/{post.author}</span>
                     {post.createdTimestamp && <span>· {formatRelativeTime(post.createdTimestamp)}</span>}
                     {post.isStickied && <span class="rd-badge sticky">Pinned</span>}
@@ -260,7 +423,13 @@ export function FeedView({
                   )}
 
                   {!isCompact && !hasPlayableVideo && heroUrl && (
-                    <div class="rd-card-media">
+                    <div
+                      class="rd-card-media"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenLightbox(post.mediaUrls, 0, post.title);
+                      }}
+                    >
                       <img
                         class="rd-card-img"
                         src={heroUrl}
@@ -288,7 +457,32 @@ export function FeedView({
                   <div class="rd-post-stats">
                     <span>▲ {formatScore(post.score)}</span>
                     <span>💬 {post.commentCount ?? '•'}</span>
-                    {post.domain && !post.domain.includes('reddit.com') && <span>{post.domain}</span>}
+                    <button
+                      type="button"
+                      class="rd-btn sm ghost"
+                      style={`min-height: 24px; padding: 0 6px; font-size: 13px; color: ${
+                        isSaved ? 'var(--accent)' : 'var(--text-muted)'
+                      };`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleSavePost(post);
+                      }}
+                      title={isSaved ? 'Remove bookmark' : 'Save post locally'}
+                      aria-label={isSaved ? 'Remove bookmark' : 'Save post locally'}
+                    >
+                      {isSaved ? '★ Saved' : '☆ Save'}
+                    </button>
+                    {post.domain && !post.domain.includes('reddit.com') && post.contentHref && (
+                      <a
+                        href={post.contentHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style="color: var(--op-text); text-decoration: none; margin-left: auto;"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {post.domain} ↗
+                      </a>
+                    )}
                   </div>
                 </div>
 
@@ -299,7 +493,7 @@ export function FeedView({
             );
           })}
 
-          {posts.length > 0 && hasMore && (
+          {!isSavedFeed && posts.length > 0 && hasMore && (
             <div class="rd-load-more" ref={sentinelRef}>
               <button type="button" class="rd-btn" onClick={onLoadMore} disabled={loadingMore}>
                 {loadingMore ? 'Loading more posts…' : 'Load more posts'}

@@ -10,7 +10,8 @@ import type { DensityMode, ThemeMode, UserPreferences } from '../types';
 
 export interface SubredditSidebarProps {
   isOpen: boolean;
-  selectedFeed: string; // "__HOME__", "__ALL__", or subreddit name
+  selectedFeed: string; // "__HOME__", "__ALL__", "__SAVED__", or subreddit name
+  savedCount: number;
   prefs: UserPreferences;
   onSelectFeed: (feed: string) => void;
   onAddSubreddit: (sub: string) => void;
@@ -23,6 +24,7 @@ export interface SubredditSidebarProps {
 export function SubredditSidebar({
   isOpen,
   selectedFeed,
+  savedCount,
   prefs,
   onSelectFeed,
   onAddSubreddit,
@@ -131,7 +133,7 @@ export function SubredditSidebar({
         <div class="rd-sidebar-header">
           <div style="display: flex; align-items: baseline; gap: 6px;">
             <span class="rd-logo">reddittor</span>
-            <span style="font-size: 11px; color: var(--text-dim);">v0.4.1</span>
+            <span style="font-size: 11px; color: var(--text-dim);">v0.5.0</span>
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
             <button type="button" class="rd-btn sm ghost" onClick={onViewOriginalReddit} title="Temporarily view standard Reddit">
@@ -180,6 +182,16 @@ export function SubredditSidebar({
             }}
           >
             <span class="rd-sub-name">📚 All Followed ({prefs.followedSubreddits.length})</span>
+          </div>
+
+          <div
+            class={`rd-sub-item${selectedFeed === '__SAVED__' ? ' selected' : ''}`}
+            onClick={() => {
+              onSelectFeed('__SAVED__');
+              onCloseMobile();
+            }}
+          >
+            <span class="rd-sub-name">⭐ Saved Posts ({savedCount})</span>
           </div>
 
           {prefs.followedSubreddits.map((sub) => (

@@ -1,9 +1,13 @@
-import type { ScrollBookmark, UserPreferences } from './types';
+import type { Post, ScrollBookmark, UserPreferences } from './types';
 
 const PREFS_KEY = 'reddittor:v1:prefs';
 const READ_POSTS_KEY = 'reddittor:v1:readPosts';
 const SCROLL_KEY = 'reddittor:v1:scroll';
+const SAVED_POSTS_KEY = 'reddittor:v1:savedPosts';
+const RECENT_SUBS_KEY = 'reddittor:v1:recentSubs';
 const MAX_READ_POSTS = 2000;
+const MAX_SAVED_POSTS = 200;
+const MAX_RECENT_SUBS = 15;
 
 export const DEFAULT_PREFS: UserPreferences = {
   followedSubreddits: ['technology', 'apple', 'ios', 'ipad', 'programming', 'worldnews'],
@@ -176,4 +180,52 @@ export function parseSubredditListInput(rawText: string): string[] {
   }
 
   return result;
+}
+
+export function loadSavedPosts(): Post[] {
+  const raw = safeGetItem(SAVED_POSTS_KEY);
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? (arr as Post[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function toggleSavedPost(post: Post, existing?: Post[]): Post[] {
+  const list = existing ? [...existing] : loadSavedPosts();
+  const idx = list.findIndex((p) => p.id === post.id);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+  } else {
+    list.unshift(post);
+  }
+  const trimmed = list.slice(0, MAX_SAVED_POSTS);
+  safeSetItem(SAVED_POSTS_KEY, JSON.stringify(trimmed));
+  return trimmed;
+}
+
+export function loadRecentSubreddits(): string[] {
+  const raw = safeGetItem(RECENT_SUBS_KEY);
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr)
+      ? arr.map((s) => (typeof s === 'string' ? normalizeSubredditName(s) : null)).filter((s): s is string => s !== null)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordRecentSubreddit(sub: string, existing?: string[]): string[] {
+  const normalized = normalizeSubredditName(sub);
+  if (!normalized) return existing ?? loadRecentSubreddits();
+  const list = (existing ?? loadRecentSubreddits()).filter(
+    (s) => s.toLowerCase() !== normalized.toLowerCase()
+  );
+  const next = [normalized, ...list].slice(0, MAX_RECENT_SUBS);
+  safeSetItem(RECENT_SUBS_KEY, JSON.stringify(next));
+  return next;
 }

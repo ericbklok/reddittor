@@ -1,9 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { buildFeedUrl, buildJsonFeedUrl } from '../src/fetcher';
+import { buildFeedUrl, buildJsonFeedUrl, buildSearchJsonUrl } from '../src/fetcher';
 import { parseJsonFeedListing, parseJsonThreadResponse } from '../src/jsonParser';
 import { findFeedPartialUrls, parseHtml, parsePostsFromDocument, parseThreadFromDocument } from '../src/parser';
 import { sanitizeRedditHtml } from '../src/sanitize';
 import { parseSubredditListInput } from '../src/storage';
+import { extractSubredditFromHref } from '../src/utils/links';
+
+describe('extractSubredditFromHref & buildSearchJsonUrl', () => {
+  it('extracts subreddit names from Reddit links while ignoring post permalinks and external links', () => {
+    expect(extractSubredditFromHref('/r/nba')).toBe('nba');
+    expect(extractSubredditFromHref('https://www.reddit.com/r/nba/top/')).toBe('nba');
+    expect(extractSubredditFromHref('https://www.reddit.com/r/nba/comments/123/game_thread/')).toBeNull();
+    expect(extractSubredditFromHref('https://example.com/r/nba')).toBeNull();
+  });
+
+  it('builds subreddit-scoped and global search JSON URLs', () => {
+    expect(buildSearchJsonUrl('lakers', 'nba')).toBe(
+      '/r/nba/search.json?q=lakers&raw_json=1&limit=25&sr_detail=1&sort=relevance&restrict_sr=1'
+    );
+    expect(buildSearchJsonUrl('swiftui')).toBe(
+      '/search.json?q=swiftui&raw_json=1&limit=25&sr_detail=1&sort=relevance'
+    );
+  });
+});
 
 describe('parseSubredditListInput', () => {
   it('parses newline/comma lists, r/ prefixes, multireddit URLs, and JSON backups', () => {

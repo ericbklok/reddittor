@@ -1,13 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { fetchFeedPage, type FeedTarget } from '../fetcher';
+import { fetchFeedPage, searchPosts, type FeedTarget } from '../fetcher';
 import {
   loadPreferences,
   loadReadPostIds,
+  loadRecentSubreddits,
+  loadSavedPosts,
   markPostRead,
+  recordRecentSubreddit,
   savePreferences,
+  toggleSavedPost,
 } from '../storage';
 import type { FeedSort, Post, UserPreferences } from '../types';
 import { FeedView } from './FeedView';
+import { JumpBarModal } from './JumpBarModal';
+import { Lightbox } from './Lightbox';
 import { SubredditSidebar } from './SubredditSidebar';
 import { ThreadView } from './ThreadView';
 
@@ -15,6 +21,18 @@ interface CachedFeed {
   posts: Post[];
   nextPageUrl: string | null;
   diagnostic?: string;
+}
+
+interface FeedHistoryEntry {
+  feed: string;
+  sort: FeedSort;
+  searchQuery: string;
+}
+
+interface LightboxState {
+  images: string[];
+  index: number;
+  title: string;
 }
 
 export interface AppProps {
@@ -31,8 +49,9 @@ function resolveTheme(mode: UserPreferences['theme']): 'dark' | 'light' | 'amole
 export function App({ onViewOriginalReddit }: AppProps) {
   const [prefs, setPrefs] = useState<UserPreferences>(() => loadPreferences());
   const [readPostIds, setReadPostIds] = useState<Set<string>>(() => loadReadPostIds());
+  const [savedPosts, setSavedPosts] = useState<Post[]>(() => loadSavedPosts());
+  const [recentSubreddits, setRecentSubreddits] = useState<string[]>(() => loadRecentSubreddits());
 
-  // Default to the user's account Home feed unless they opened a specific /r/<subname> URL
   const [selectedFeed, setSelectedFeed] = useState<string>(() => {
     const match = window.location.pathname.match(/^\/r\/([A-Za-z0-9_]+)/i);
     if (match && match[1] && match[1].toLowerCase() !== 'popular' && match[1].toLowerCase() !== 'all') {
@@ -42,8 +61,14 @@ export function App({ onViewOriginalReddit }: AppProps) {
   });
 
   const [sort, setSort] = useState<FeedSort>('hot');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [feedHistory, setFeedHistory] = useState<FeedHistoryEntry[]>([]);
+  const [hideRead, setHideRead] = useState(false);
+
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [jumpBarOpen, setJumpBarOpen] = useState(false);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+  const [lightbox, setLightbox] = useState<LightboxState | null>(null);
 
   const [feedCache, setFeedCache] = useState<Record<string, CachedFeed>>({});
   const [loading, setLoading] = useState(false);
@@ -51,8 +76,26 @@ export function App({ onViewOriginalReddit }: AppProps) {
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const feedKey = `${selectedFeed}:${sort}`;
-  const currentFeed = feedCache[feedKey] ?? { posts: [], nextPageUrl: null };
+  const isSavedFeed = selectedFeed === '__SAVED__';
+  const currentSubreddit =
+    selectedFeed !== '__HOME__' && selectedFeed !== '__ALL__' && selectedFeed !== '__SAVED__'
+      ? selectedFeed
+      : null;
+
+  const isCurrentSubFollowed = Boolean(
+    currentSubreddit &&
+      prefs.followedSubreddits.some((s) => s.toLowerCase() === currentSubreddit.toLowerCase())
+  );
+
+  const savedPostIds = useMemo(() => new Set(savedPosts.map((p) => p.id)), [savedPosts]);
+
+  const feedKey = searchQuery
+    ? `${selectedFeed}:search:${searchQuery}`
+    : `${selectedFeed}:${sort}`;
+
+  const currentFeed: CachedFeed = isSavedFeed
+    ? { posts: savedPosts, nextPageUrl: null }
+    : feedCache[feedKey] ?? { posts: [], nextPageUrl: null };
 
   const feedTarget: FeedTarget = useMemo(() => {
     if (selectedFeed === '__HOME__') return { kind: 'home' };
@@ -68,6 +111,12 @@ export function App({ onViewOriginalReddit }: AppProps) {
       : feedTarget.subreddits.join('+');
 
   const loadFeed = async (forceRefresh = false) => {
+    if (isSavedFeed) {
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
     if (!forceRefresh && feedCache[feedKey] && feedCache[feedKey].posts.length > 0) {
       setError(null);
       return;
@@ -81,7 +130,9 @@ export function App({ onViewOriginalReddit }: AppProps) {
     setError(null);
 
     try {
-      const page = await fetchFeedPage(feedTarget, sort, null, controller.signal);
+      const page = searchQuery
+        ? await searchPosts(searchQuery, currentSubreddit ?? undefined, null, controller.signal)
+        : await fetchFeedPage(feedTarget, sort, null, controller.signal);
       if (controller.signal.aborted) return;
       setFeedCache((prev) => ({
         ...prev,
@@ -102,14 +153,16 @@ export function App({ onViewOriginalReddit }: AppProps) {
   useEffect(() => {
     void loadFeed(false);
     return () => abortRef.current?.abort();
-  }, [feedKey, targetSignature]);
+  }, [feedKey, targetSignature, isSavedFeed]);
 
   const handleLoadMore = async () => {
-    if (!currentFeed.nextPageUrl || loadingMore || loading) return;
+    if (isSavedFeed || !currentFeed.nextPageUrl || loadingMore || loading) return;
     setLoadingMore(true);
     setError(null);
     try {
-      const page = await fetchFeedPage(feedTarget, sort, currentFeed.nextPageUrl);
+      const page = searchQuery
+        ? await searchPosts(searchQuery, currentSubreddit ?? undefined, currentFeed.nextPageUrl)
+        : await fetchFeedPage(feedTarget, sort, currentFeed.nextPageUrl);
       setFeedCache((prev) => {
         const existing = prev[feedKey] ?? { posts: [], nextPageUrl: null };
         const seen = new Set(existing.posts.map((p) => p.id));
@@ -118,7 +171,6 @@ export function App({ onViewOriginalReddit }: AppProps) {
           ...prev,
           [feedKey]: {
             posts: [...existing.posts, ...newPosts],
-            // Stop infinite scroll if the next page yielded zero new posts
             nextPageUrl: newPosts.length > 0 ? page.nextPageUrl : null,
           },
         };
@@ -135,34 +187,69 @@ export function App({ onViewOriginalReddit }: AppProps) {
     savePreferences(next);
   };
 
-  const handleAddSubreddit = (sub: string) => {
-    if (prefs.followedSubreddits.some((s) => s.toLowerCase() === sub.toLowerCase())) {
-      setSelectedFeed(sub);
+  const navigateToFeed = (nextFeed: string, pushHistory = true) => {
+    if (nextFeed.toLowerCase() === selectedFeed.toLowerCase() && !searchQuery) {
       return;
     }
-    const next: UserPreferences = {
-      ...prefs,
-      followedSubreddits: [...prefs.followedSubreddits, sub],
-    };
-    handleUpdatePrefs(next);
-    setSelectedFeed(sub);
+    if (pushHistory) {
+      setFeedHistory((prev) => [...prev.slice(-19), { feed: selectedFeed, sort, searchQuery }]);
+    }
+    setSelectedFeed(nextFeed);
+    setSearchQuery('');
+    if (nextFeed !== '__HOME__' && sort === 'best') {
+      setSort('hot');
+    }
+    if (nextFeed !== '__HOME__' && nextFeed !== '__ALL__' && nextFeed !== '__SAVED__') {
+      setRecentSubreddits((prev) => recordRecentSubreddit(nextFeed, prev));
+    }
+    // Dismiss mobile thread overlay so user immediately sees the subreddit they jumped to
+    setSelectedPost(null);
+  };
+
+  const handleGoBack = () => {
+    if (feedHistory.length === 0) return;
+    const prevEntry = feedHistory[feedHistory.length - 1];
+    setFeedHistory((prev) => prev.slice(0, -1));
+    setSelectedFeed(prevEntry.feed);
+    setSort(prevEntry.sort);
+    setSearchQuery(prevEntry.searchQuery);
+    setSelectedPost(null);
+  };
+
+  const handleAddSubreddit = (sub: string) => {
+    if (!prefs.followedSubreddits.some((s) => s.toLowerCase() === sub.toLowerCase())) {
+      handleUpdatePrefs({
+        ...prefs,
+        followedSubreddits: [...prefs.followedSubreddits, sub],
+      });
+    }
+    navigateToFeed(sub);
   };
 
   const handleRemoveSubreddit = (sub: string) => {
-    const next: UserPreferences = {
+    handleUpdatePrefs({
       ...prefs,
       followedSubreddits: prefs.followedSubreddits.filter((s) => s.toLowerCase() !== sub.toLowerCase()),
-    };
-    handleUpdatePrefs(next);
+    });
     if (selectedFeed.toLowerCase() === sub.toLowerCase()) {
-      setSelectedFeed('__HOME__');
+      navigateToFeed('__HOME__', false);
     }
   };
 
-  const handleSelectFeed = (feed: string) => {
-    setSelectedFeed(feed);
-    if (feed !== '__HOME__' && sort === 'best') {
-      setSort('hot');
+  const handleToggleFollowCurrentSub = () => {
+    if (!currentSubreddit) return;
+    if (isCurrentSubFollowed) {
+      handleUpdatePrefs({
+        ...prefs,
+        followedSubreddits: prefs.followedSubreddits.filter(
+          (s) => s.toLowerCase() !== currentSubreddit.toLowerCase()
+        ),
+      });
+    } else {
+      handleUpdatePrefs({
+        ...prefs,
+        followedSubreddits: [...prefs.followedSubreddits, currentSubreddit],
+      });
     }
   };
 
@@ -171,18 +258,24 @@ export function App({ onViewOriginalReddit }: AppProps) {
     setReadPostIds((prev) => markPostRead(post.id, prev));
   };
 
-  const resolvedTheme = resolveTheme(prefs.theme);
-  const feedTitle =
-    selectedFeed === '__HOME__'
-      ? 'My Home'
-      : selectedFeed === '__ALL__'
-      ? 'All Followed'
-      : `r/${selectedFeed}`;
+  const handleToggleSavePost = (post: Post) => {
+    setSavedPosts((prev) => toggleSavedPost(post, prev));
+  };
 
   const handleToggleMuteAll = () => {
-    const nextMuted = !prefs.muteAll;
-    handleUpdatePrefs({ ...prefs, muteAll: nextMuted });
+    handleUpdatePrefs({ ...prefs, muteAll: !prefs.muteAll });
   };
+
+  const resolvedTheme = resolveTheme(prefs.theme);
+  const feedTitle = searchQuery
+    ? `Search: "${searchQuery}"`
+    : selectedFeed === '__HOME__'
+    ? 'My Home'
+    : selectedFeed === '__ALL__'
+    ? 'All Followed'
+    : selectedFeed === '__SAVED__'
+    ? 'Saved Posts'
+    : `r/${selectedFeed}`;
 
   return (
     <div
@@ -193,8 +286,9 @@ export function App({ onViewOriginalReddit }: AppProps) {
       <SubredditSidebar
         isOpen={sidebarOpen}
         selectedFeed={selectedFeed}
+        savedCount={savedPosts.length}
         prefs={prefs}
-        onSelectFeed={handleSelectFeed}
+        onSelectFeed={(f) => navigateToFeed(f)}
         onAddSubreddit={handleAddSubreddit}
         onRemoveSubreddit={handleRemoveSubreddit}
         onUpdatePrefs={handleUpdatePrefs}
@@ -207,21 +301,36 @@ export function App({ onViewOriginalReddit }: AppProps) {
           feedKey={feedKey}
           title={feedTitle}
           isHomeFeed={selectedFeed === '__HOME__'}
+          isSavedFeed={isSavedFeed}
+          currentSubreddit={currentSubreddit}
+          isCurrentSubFollowed={isCurrentSubFollowed}
+          canGoBack={feedHistory.length > 0}
           posts={currentFeed.posts}
           sort={sort}
           density={prefs.density}
           muteAll={prefs.muteAll}
+          hideRead={hideRead}
+          searchQuery={searchQuery}
           selectedPostId={selectedPost?.id ?? null}
           readPostIds={readPostIds}
+          savedPostIds={savedPostIds}
           loading={loading}
           loadingMore={loadingMore}
           error={error}
           diagnostic={currentFeed.diagnostic}
           hasMore={Boolean(currentFeed.nextPageUrl)}
           onOpenSidebar={() => setSidebarOpen(true)}
+          onGoBack={handleGoBack}
+          onOpenJumpBar={() => setJumpBarOpen(true)}
+          onToggleFollowCurrentSub={handleToggleFollowCurrentSub}
           onToggleMuteAll={handleToggleMuteAll}
+          onToggleHideRead={() => setHideRead((v) => !v)}
+          onSearchSubmit={(q) => setSearchQuery(q)}
           onChangeSort={(s) => setSort(s)}
           onSelectPost={handleSelectPost}
+          onToggleSavePost={handleToggleSavePost}
+          onNavigateSubreddit={(sub) => navigateToFeed(sub)}
+          onOpenLightbox={(images, index, title) => setLightbox({ images, index, title })}
           onRefresh={() => void loadFeed(true)}
           onLoadMore={() => void handleLoadMore()}
         />
@@ -230,10 +339,33 @@ export function App({ onViewOriginalReddit }: AppProps) {
           post={selectedPost}
           hideAutoMod={prefs.hideAutoMod}
           muteAll={prefs.muteAll}
+          isSaved={Boolean(selectedPost && savedPostIds.has(selectedPost.id))}
           onToggleMuteAll={handleToggleMuteAll}
+          onToggleSavePost={handleToggleSavePost}
+          onNavigateSubreddit={(sub) => navigateToFeed(sub)}
+          onOpenLightbox={(images, index, title) => setLightbox({ images, index, title })}
           onClose={() => setSelectedPost(null)}
         />
       </main>
+
+      {jumpBarOpen && (
+        <JumpBarModal
+          followedSubreddits={prefs.followedSubreddits}
+          recentSubreddits={recentSubreddits}
+          savedCount={savedPosts.length}
+          onJump={(f) => navigateToFeed(f)}
+          onClose={() => setJumpBarOpen(false)}
+        />
+      )}
+
+      {lightbox && (
+        <Lightbox
+          images={lightbox.images}
+          initialIndex={lightbox.index}
+          title={lightbox.title}
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
 import { fetchMoreComments, fetchThread } from '../fetcher';
 import type { CommentNode, CommentSort, MoreCommentsStub, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
+import { extractSubredditFromHref } from '../utils/links';
 import { CommentItem } from './CommentItem';
 import { MediaPlayer } from './MediaPlayer';
 
@@ -16,7 +17,11 @@ export interface ThreadViewProps {
   post: Post | null;
   hideAutoMod: boolean;
   muteAll: boolean;
+  isSaved: boolean;
   onToggleMuteAll: () => void;
+  onToggleSavePost: (post: Post) => void;
+  onNavigateSubreddit: (subreddit: string) => void;
+  onOpenLightbox: (images: string[], index: number, title: string) => void;
   onClose: () => void;
 }
 
@@ -28,7 +33,17 @@ const COMMENT_SORTS: Array<{ value: CommentSort; label: string }> = [
   { value: 'controversial', label: 'Controversial' },
 ];
 
-export function ThreadView({ post, hideAutoMod, muteAll, onToggleMuteAll, onClose }: ThreadViewProps) {
+export function ThreadView({
+  post,
+  hideAutoMod,
+  muteAll,
+  isSaved,
+  onToggleMuteAll,
+  onToggleSavePost,
+  onNavigateSubreddit,
+  onOpenLightbox,
+  onClose,
+}: ThreadViewProps) {
   const [fullPost, setFullPost] = useState<Post | null>(post);
   const [comments, setComments] = useState<CommentNode[]>([]);
   const [topLevelMoreStubs, setTopLevelMoreStubs] = useState<MoreCommentsStub[]>([]);
@@ -216,6 +231,19 @@ export function ThreadView({ post, hideAutoMod, muteAll, onToggleMuteAll, onClos
 
   const activePost = fullPost ?? post;
 
+  // Intercept clicks on any r/subreddit link inside post body or comments
+  const handleContentLinkClick = (e: MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const sub = extractSubredditFromHref(anchor.getAttribute('href'));
+    if (sub) {
+      e.preventDefault();
+      e.stopPropagation();
+      onNavigateSubreddit(sub);
+    }
+  };
+
   return (
     <section
       class={`rd-thread-pane${activePost ? ' open' : ''}`}
@@ -228,6 +256,7 @@ export function ThreadView({ post, hideAutoMod, muteAll, onToggleMuteAll, onClos
         touchStartRef.current = null;
         setDragX(0);
       }}
+      onClick={handleContentLinkClick}
     >
       {!activePost ? (
         <div class="rd-state" style="margin: auto;">
@@ -240,7 +269,23 @@ export function ThreadView({ post, hideAutoMod, muteAll, onToggleMuteAll, onClos
             <button type="button" class="rd-btn sm" onClick={onClose} aria-label="Back to feed">
               ← Back
             </button>
-            <div class="rd-header-title">r/{activePost.subreddit}</div>
+            <button
+              type="button"
+              class="rd-header-title-btn"
+              onClick={() => onNavigateSubreddit(activePost.subreddit)}
+              title={`Jump to r/${activePost.subreddit}`}
+            >
+              r/{activePost.subreddit}
+            </button>
+            <button
+              type="button"
+              class={`rd-btn sm${isSaved ? ' active' : ''}`}
+              onClick={() => onToggleSavePost(activePost)}
+              title={isSaved ? 'Remove bookmark' : 'Save post locally'}
+              aria-label={isSaved ? 'Remove bookmark' : 'Save post locally'}
+            >
+              {isSaved ? '★' : '☆'}
+            </button>
             <button
               type="button"
               class={`rd-btn sm${muteAll ? ' active' : ''}`}
@@ -264,8 +309,20 @@ export function ThreadView({ post, hideAutoMod, muteAll, onToggleMuteAll, onClos
           <div class="rd-scroll" ref={scrollRef}>
             <article class="rd-thread-post">
               <div class="rd-post-meta">
-                <span class="rd-sub-tag">r/{activePost.subreddit}</span>
-                <span>· u/{activePost.author}</span>
+                <button
+                  type="button"
+                  class="rd-sub-pill"
+                  onClick={() => onNavigateSubreddit(activePost.subreddit)}
+                  title={`Jump to r/${activePost.subreddit}`}
+                >
+                  {activePost.subredditIconUrl ? (
+                    <img class="rd-sub-icon" src={activePost.subredditIconUrl} alt="" loading="lazy" />
+                  ) : (
+                    <span class="rd-sub-icon-fallback">{activePost.subreddit.slice(0, 1) || 'r'}</span>
+                  )}
+                  <span>r/{activePost.subreddit}</span>
+                </button>
+                <span>u/{activePost.author}</span>
                 {activePost.createdTimestamp && (
                   <span>· {formatRelativeTime(activePost.createdTimestamp)}</span>
                 )}
@@ -281,10 +338,16 @@ export function ThreadView({ post, hideAutoMod, muteAll, onToggleMuteAll, onClos
                 <>
                   {activePost.mediaUrls.length > 0 && (
                     <div class="rd-media-grid">
-                      {activePost.mediaUrls.map((url) => (
-                        <a key={url} href={url} target="_blank" rel="noopener noreferrer">
-                          <img class="rd-media-img" src={url} alt="" loading="lazy" />
-                        </a>
+                      {activePost.mediaUrls.map((url, idx) => (
+                        <img
+                          key={url}
+                          class="rd-media-img"
+                          src={url}
+                          alt=""
+                          loading="lazy"
+                          style="cursor: zoom-in;"
+                          onClick={() => onOpenLightbox(activePost.mediaUrls, idx, activePost.title)}
+                        />
                       ))}
                     </div>
                   )}
