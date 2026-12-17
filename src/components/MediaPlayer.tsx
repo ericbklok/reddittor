@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Post } from '../types';
 
 export interface MediaPlayerProps {
@@ -17,6 +17,9 @@ export function MediaPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const userPausedRef = useRef(false);
   const programmaticPauseRef = useRef(false);
+  const [showControls, setShowControls] = useState(false);
+  const [isPaused, setIsPaused] = useState(true);
+
   const isGif = Boolean(post.isGif);
   const effectiveMuted = isGif || muteAll;
 
@@ -36,7 +39,6 @@ export function MediaPlayer({
       if (autoPlayOnScroll || isGif) {
         el.muted = effectiveMuted;
         void el.play().catch(() => {
-          // If iOS Safari blocks unmuted autoplay, retry muted so playback still starts
           if (!el.muted) {
             el.muted = true;
             void el.play().catch(() => {});
@@ -57,7 +59,6 @@ export function MediaPlayer({
           if (!userPausedRef.current && el.paused) {
             el.muted = effectiveMuted;
             void el.play().catch(() => {
-              // iOS Safari requires muted for scroll-triggered autoplay
               if (!el.muted) {
                 el.muted = true;
                 void el.play().catch(() => {});
@@ -69,9 +70,9 @@ export function MediaPlayer({
             programmaticPauseRef.current = true;
             el.pause();
           }
-          // Reset manual pause once scrolled completely off screen
           if (!entry.isIntersecting) {
             userPausedRef.current = false;
+            setShowControls(false);
           }
         }
       },
@@ -91,6 +92,20 @@ export function MediaPlayer({
   const hasSources = Boolean(post.videoHlsUrl || post.videoUrl);
   if (!hasSources) return null;
 
+  const handleVideoTap = (e: MouseEvent) => {
+    e.stopPropagation();
+    const el = videoRef.current;
+    if (!showControls) {
+      setShowControls(true);
+      if (el && el.paused) {
+        el.muted = effectiveMuted;
+        void el.play().catch(() => {});
+      }
+    } else {
+      setShowControls(false);
+    }
+  };
+
   return (
     <div
       class={inThread ? 'rd-thread-video-wrap' : 'rd-card-media'}
@@ -100,13 +115,15 @@ export function MediaPlayer({
         ref={videoRef}
         class={inThread ? 'rd-thread-video' : 'rd-card-video'}
         poster={post.videoPosterUrl}
-        controls
+        controls={showControls}
         playsInline
         webkit-playsinline="true"
         muted={effectiveMuted}
         loop={isGif}
         preload="metadata"
+        onClick={handleVideoTap}
         onPause={() => {
+          setIsPaused(true);
           if (programmaticPauseRef.current) {
             programmaticPauseRef.current = false;
           } else {
@@ -114,6 +131,7 @@ export function MediaPlayer({
           }
         }}
         onPlay={() => {
+          setIsPaused(false);
           userPausedRef.current = false;
         }}
       >
@@ -123,7 +141,16 @@ export function MediaPlayer({
         )}
         {post.videoUrl && <source src={post.videoUrl} type="video/mp4" />}
       </video>
-      {isGif && <span class="rd-media-pill" style="pointer-events: none;">GIF</span>}
+      {!showControls && isPaused && !isGif && (
+        <span class="rd-media-pill" style="pointer-events: none;">
+          ▶ Tap for controls
+        </span>
+      )}
+      {isGif && !showControls && (
+        <span class="rd-media-pill" style="pointer-events: none;">
+          GIF
+        </span>
+      )}
     </div>
   );
 }
