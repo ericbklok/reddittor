@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { loadScrollBookmarks, saveScrollBookmark } from '../storage';
 import type { DensityMode, FeedSort, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
+import { GalleryCarousel } from './GalleryCarousel';
 import { MediaPlayer } from './MediaPlayer';
 
 export interface FeedViewProps {
@@ -424,7 +425,15 @@ export function FeedView({
                     <MediaPlayer post={post} muteAll={muteAll} autoPlayOnScroll={autoPlayVideos} />
                   )}
 
-                  {!isCompact && !hasPlayableVideo && heroUrl && (
+                  {!isCompact && !hasPlayableVideo && post.mediaUrls.length > 1 && (
+                    <GalleryCarousel
+                      images={post.mediaUrls}
+                      title={post.title}
+                      onOpenLightbox={onOpenLightbox}
+                    />
+                  )}
+
+                  {!isCompact && !hasPlayableVideo && post.mediaUrls.length === 1 && heroUrl && (
                     <div
                       class="rd-card-media"
                       onClick={(e) => {
@@ -445,9 +454,6 @@ export function FeedView({
                           }
                         }}
                       />
-                      {post.mediaUrls.length > 1 && (
-                        <span class="rd-media-pill">🖼 {post.mediaUrls.length} photos</span>
-                      )}
                       {post.isGif && <span class="rd-media-pill">GIF</span>}
                     </div>
                   )}

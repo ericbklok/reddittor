@@ -948,4 +948,87 @@ export const APP_STYLES = `
 .rd-sub-pill:active {
   opacity: 0.72;
 }
+
+/* Inline swipeable multi-photo carousel */
+.rd-carousel {
+  position: relative;
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #08090c;
+  border: 1px solid var(--border);
+  margin: 2px 0 4px;
+}
+.rd-carousel.in-thread {
+  margin: 10px 0;
+  border-radius: 10px;
+}
+.rd-carousel-track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.rd-carousel-track::-webkit-scrollbar {
+  display: none;
+}
+.rd-carousel-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #08090c;
+}
+.rd-thread-carousel-img {
+  width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  display: block;
+  cursor: zoom-in;
+}
+.rd-carousel-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.58);
+  color: #fff;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rd-carousel-nav.prev { left: 8px; }
+.rd-carousel-nav.next { right: 8px; }
+.rd-carousel-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.52);
+  pointer-events: none;
+}
+.rd-carousel-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.4);
+}
+.rd-carousel-dot.active {
+  background: #fff;
+}
 `;

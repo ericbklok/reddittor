@@ -11,6 +11,7 @@ import type { CommentNode, CommentSort, MoreCommentsStub, Post } from '../types'
 import { formatRelativeTime, formatScore } from '../utils/format';
 import { extractSubredditFromHref } from '../utils/links';
 import { CommentItem } from './CommentItem';
+import { GalleryCarousel } from './GalleryCarousel';
 import { MediaPlayer } from './MediaPlayer';
 
 export interface ThreadViewProps {
@@ -183,7 +184,7 @@ export function ThreadView({
   // Swipe right from anywhere on the thread pane (iPad or iPhone) to close it
   const handleTouchStart = (e: TouchEvent) => {
     const target = e.target as HTMLElement | null;
-    if (target && target.closest('pre, table, input, select, textarea')) {
+    if (target && target.closest('pre, table, input, select, textarea, .rd-carousel')) {
       touchStartRef.current = null;
       return;
     }
@@ -336,19 +337,25 @@ export function ThreadView({
                 <MediaPlayer post={activePost} muteAll={muteAll} inThread />
               ) : (
                 <>
-                  {activePost.mediaUrls.length > 0 && (
+                  {activePost.mediaUrls.length > 1 && (
+                    <GalleryCarousel
+                      images={activePost.mediaUrls}
+                      title={activePost.title}
+                      inThread
+                      onOpenLightbox={onOpenLightbox}
+                    />
+                  )}
+
+                  {activePost.mediaUrls.length === 1 && (
                     <div class="rd-media-grid">
-                      {activePost.mediaUrls.map((url, idx) => (
-                        <img
-                          key={url}
-                          class="rd-media-img"
-                          src={url}
-                          alt=""
-                          loading="lazy"
-                          style="cursor: zoom-in;"
-                          onClick={() => onOpenLightbox(activePost.mediaUrls, idx, activePost.title)}
-                        />
-                      ))}
+                      <img
+                        class="rd-media-img"
+                        src={activePost.mediaUrls[0]}
+                        alt=""
+                        loading="lazy"
+                        style="cursor: zoom-in;"
+                        onClick={() => onOpenLightbox(activePost.mediaUrls, 0, activePost.title)}
+                      />
                     </div>
                   )}
 
