@@ -86,6 +86,7 @@ export interface UserPreferences {
   followedSubreddits: string[];
   theme: ThemeMode;
   density: DensityMode;
+  imageMaxHeight: number;
   hideAutoMod: boolean;
   hideNsfw: boolean;
 }

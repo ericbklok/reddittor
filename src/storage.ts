@@ -9,9 +9,15 @@ export const DEFAULT_PREFS: UserPreferences = {
   followedSubreddits: ['technology', 'apple', 'ios', 'ipad', 'programming', 'worldnews'],
   theme: 'auto',
   density: 'comfortable',
+  imageMaxHeight: 420,
   hideAutoMod: false,
   hideNsfw: false,
 };
+
+function clampImageHeight(val: unknown): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return DEFAULT_PREFS.imageMaxHeight;
+  return Math.max(180, Math.min(760, Math.round(val)));
+}
 
 function safeGetItem(key: string): string | null {
   try {
@@ -51,6 +57,7 @@ export function loadPreferences(): UserPreferences {
       followedSubreddits: Array.from(new Set(subs)),
       theme: parsed.theme ?? DEFAULT_PREFS.theme,
       density: parsed.density ?? DEFAULT_PREFS.density,
+      imageMaxHeight: clampImageHeight(parsed.imageMaxHeight),
       hideAutoMod: Boolean(parsed.hideAutoMod),
       hideNsfw: Boolean(parsed.hideNsfw),
     };
@@ -127,6 +134,7 @@ export function importSettingsJson(jsonText: string): UserPreferences | null {
       followedSubreddits: Array.from(new Set(subs)),
       theme: source.theme ?? DEFAULT_PREFS.theme,
       density: source.density ?? DEFAULT_PREFS.density,
+      imageMaxHeight: clampImageHeight(source.imageMaxHeight),
       hideAutoMod: Boolean(source.hideAutoMod),
       hideNsfw: Boolean(source.hideNsfw),
     };

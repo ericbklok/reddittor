@@ -445,9 +445,14 @@ export const APP_STYLES = `
 }
 .rd-card-img {
   width: 100%;
-  max-height: 520px;
+  max-height: var(--card-img-max-h, 420px);
   object-fit: contain;
   display: block;
+}
+.rd-slider {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 .rd-media-pill {
   position: absolute;

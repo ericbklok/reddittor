@@ -180,7 +180,11 @@ export function App({ onViewOriginalReddit }: AppProps) {
       : `r/${selectedFeed}`;
 
   return (
-    <div class="rd-app" data-theme={resolvedTheme}>
+    <div
+      class="rd-app"
+      data-theme={resolvedTheme}
+      style={`--card-img-max-h: ${prefs.imageMaxHeight}px;`}
+    >
       <SubredditSidebar
         isOpen={sidebarOpen}
         selectedFeed={selectedFeed}

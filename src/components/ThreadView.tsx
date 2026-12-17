@@ -41,7 +41,8 @@ export function ThreadView({ post, hideAutoMod, onClose }: ThreadViewProps) {
   const [loadingStubIds, setLoadingStubIds] = useState<Set<string>>(new Set());
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number; locked?: 'h' | 'v' } | null>(null);
+  const [dragX, setDragX] = useState(0);
 
   useEffect(() => {
     setFullPost(post);
@@ -161,13 +162,36 @@ export function ThreadView({ post, hideAutoMod, onClose }: ThreadViewProps) {
     }
   };
 
-  // Swipe from left edge on iPhone to dismiss thread without touching feed scroll
+  // Swipe right from anywhere on the thread pane (iPad or iPhone) to close it
   const handleTouchStart = (e: TouchEvent) => {
-    const touch = e.touches[0];
-    if (touch && touch.clientX <= 32) {
-      touchStartRef.current = { x: touch.clientX, y: touch.clientY };
-    } else {
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('pre, table, input, select, textarea')) {
       touchStartRef.current = null;
+      return;
+    }
+    const touch = e.touches[0];
+    if (touch) {
+      touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+    }
+  };
+
+  const handleTouchMove = (e: TouchEvent) => {
+    const start = touchStartRef.current;
+    const touch = e.touches[0];
+    if (!start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = Math.abs(touch.clientY - start.y);
+
+    if (!start.locked) {
+      if (dx > 14 && dx > dy * 1.4) {
+        start.locked = 'h';
+      } else if (dy > 14) {
+        start.locked = 'v';
+      }
+    }
+
+    if (start.locked === 'h' && dx > 0) {
+      setDragX(dx);
     }
   };
 
@@ -175,10 +199,14 @@ export function ThreadView({ post, hideAutoMod, onClose }: ThreadViewProps) {
     const start = touchStartRef.current;
     touchStartRef.current = null;
     const touch = e.changedTouches[0];
-    if (!start || !touch) return;
+    if (!start || !touch) {
+      setDragX(0);
+      return;
+    }
     const dx = touch.clientX - start.x;
     const dy = Math.abs(touch.clientY - start.y);
-    if (dx > 75 && dy < 60) {
+    setDragX(0);
+    if (start.locked === 'h' && dx > 75 && dx > dy * 1.3) {
       onClose();
     }
   };
@@ -189,8 +217,14 @@ export function ThreadView({ post, hideAutoMod, onClose }: ThreadViewProps) {
     <section
       class={`rd-thread-pane${activePost ? ' open' : ''}`}
       aria-label="Post and Comments"
+      style={dragX > 0 ? `transform: translateX(${dragX}px); transition: none;` : undefined}
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={() => {
+        touchStartRef.current = null;
+        setDragX(0);
+      }}
     >
       {!activePost ? (
         <div class="rd-state" style="margin: auto;">

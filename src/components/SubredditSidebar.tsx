@@ -131,7 +131,7 @@ export function SubredditSidebar({
         <div class="rd-sidebar-header">
           <div style="display: flex; align-items: baseline; gap: 6px;">
             <span class="rd-logo">reddittor</span>
-            <span style="font-size: 11px; color: var(--text-dim);">v0.3.0</span>
+            <span style="font-size: 11px; color: var(--text-dim);">v0.3.1</span>
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
             <button type="button" class="rd-btn sm ghost" onClick={onViewOriginalReddit} title="Temporarily view standard Reddit">
@@ -248,6 +248,31 @@ export function SubredditSidebar({
               <option value="compact">Compact</option>
             </select>
           </div>
+          {prefs.density !== 'compact' && (
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+              <div class="rd-row">
+                <span>Picture Size</span>
+                <span style="color: var(--text-muted); font-variant-numeric: tabular-nums;">
+                  {prefs.imageMaxHeight}px
+                </span>
+              </div>
+              <input
+                type="range"
+                class="rd-slider"
+                min={180}
+                max={760}
+                step={20}
+                value={prefs.imageMaxHeight}
+                aria-label="Picture card size"
+                onInput={(e) =>
+                  onUpdatePrefs({
+                    ...prefs,
+                    imageMaxHeight: Number((e.target as HTMLInputElement).value),
+                  })
+                }
+              />
+            </div>
+          )}
           <label class="rd-row" style="cursor: pointer;">
             <span>Hide AutoModerator</span>
             <input
