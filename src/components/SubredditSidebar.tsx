@@ -75,9 +75,14 @@ export function SubredditSidebar({
       <aside class={`rd-sidebar${isOpen ? ' open' : ''}`} aria-label="Followed Subreddits">
         <div class="rd-sidebar-header">
           <span class="rd-logo">reddittor</span>
-          <button type="button" class="rd-btn sm ghost" onClick={onViewOriginalReddit} title="Temporarily view standard Reddit">
-            Original
-          </button>
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <button type="button" class="rd-btn sm ghost" onClick={onViewOriginalReddit} title="Temporarily view standard Reddit">
+              Original
+            </button>
+            <button type="button" class="rd-btn sm ghost" onClick={onCloseMobile} aria-label="Close sidebar">
+              ×
+            </button>
+          </div>
         </div>
 
         <form class="rd-sub-form" onSubmit={handleSubmit}>
@@ -100,13 +105,23 @@ export function SubredditSidebar({
 
         <div class="rd-sub-list">
           <div
+            class={`rd-sub-item${selectedFeed === '__HOME__' ? ' selected' : ''}`}
+            onClick={() => {
+              onSelectFeed('__HOME__');
+              onCloseMobile();
+            }}
+          >
+            <span class="rd-sub-name">🏠 My Home (Account)</span>
+          </div>
+
+          <div
             class={`rd-sub-item${selectedFeed === '__ALL__' ? ' selected' : ''}`}
             onClick={() => {
               onSelectFeed('__ALL__');
               onCloseMobile();
             }}
           >
-            <span class="rd-sub-name">All Followed ({prefs.followedSubreddits.length})</span>
+            <span class="rd-sub-name">📚 All Followed ({prefs.followedSubreddits.length})</span>
           </div>
 
           {prefs.followedSubreddits.map((sub) => (

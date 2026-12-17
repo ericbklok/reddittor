@@ -1,6 +1,10 @@
 export const APP_STYLES = `
 :host {
   all: initial;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
@@ -38,6 +42,7 @@ export const APP_STYLES = `
   position: fixed;
   inset: 0;
   z-index: 2147483647;
+  pointer-events: auto;
   display: flex;
   background: var(--bg);
   color: var(--text);
@@ -70,10 +75,14 @@ export const APP_STYLES = `
   --border: #1f232c;
 }
 
-/* Layout panes */
+/* Collapsible subreddit drawer on both iPhone and iPad */
 .rd-sidebar {
-  width: 260px;
-  flex-shrink: 0;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(300px, 84vw);
+  z-index: 40;
   background: var(--bg-elevated);
   border-right: 1px solid var(--border);
   display: flex;
@@ -81,6 +90,20 @@ export const APP_STYLES = `
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   overflow: hidden;
+  transform: translateX(-102%);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+}
+
+.rd-sidebar.open {
+  transform: translateX(0);
+}
+
+.rd-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 35;
 }
 
 .rd-main {
@@ -91,15 +114,26 @@ export const APP_STYLES = `
   overflow: hidden;
 }
 
+/* Wide feed when no thread is open; clean 2-column split on iPad when a thread IS open */
 .rd-feed-pane {
-  width: 420px;
-  max-width: 45%;
-  flex-shrink: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--border);
   background: var(--bg);
   min-width: 0;
+}
+
+.rd-main:not(.has-thread) .rd-feed-inner {
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+}
+
+.rd-main.has-thread .rd-feed-pane {
+  flex: 0 0 46%;
+  min-width: 360px;
+  max-width: 560px;
+  border-right: 1px solid var(--border);
 }
 
 .rd-thread-pane {
@@ -111,34 +145,21 @@ export const APP_STYLES = `
   position: relative;
 }
 
-/* Mobile / narrow viewport (< 840px): iPhone & iPad portrait narrow */
+.rd-main:not(.has-thread) .rd-thread-pane {
+  display: none;
+}
+
+/* Mobile / narrow viewport (< 840px): slide-over thread sheet */
 @media (max-width: 839px) {
-  .rd-sidebar {
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: min(300px, 84vw);
-    z-index: 40;
-    transform: translateX(-102%);
-    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
-  }
-  .rd-sidebar.open {
-    transform: translateX(0);
-  }
-  .rd-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.5);
-    z-index: 35;
-  }
-  .rd-feed-pane {
-    width: 100%;
+  .rd-main.has-thread .rd-feed-pane {
+    flex: 1 1 100%;
+    min-width: 0;
     max-width: 100%;
     border-right: none;
   }
+  .rd-main:not(.has-thread) .rd-thread-pane,
   .rd-thread-pane {
+    display: flex;
     position: fixed;
     inset: 0;
     z-index: 30;
@@ -704,16 +725,21 @@ export const APP_STYLES = `
 .rd-restore-fab {
   position: fixed;
   right: 16px;
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   z-index: 2147483647;
+  pointer-events: auto;
   background: #ff5722;
   color: #fff;
-  border: none;
+  border: 2px solid rgba(255, 255, 255, 0.28);
   border-radius: 999px;
-  padding: 10px 16px;
-  font-size: 14px;
+  padding: 12px 18px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  font-size: 15px;
   font-weight: 700;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
   cursor: pointer;
+}
+.rd-restore-fab:active {
+  transform: scale(0.96);
 }
 `;

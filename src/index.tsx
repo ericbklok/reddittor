@@ -9,6 +9,7 @@ function mountReddittor(): void {
 
   const host = document.createElement('div');
   host.id = HOST_ID;
+  host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
   document.documentElement.appendChild(host);
 
   const shadow = host.attachShadow({ mode: 'open' });
@@ -24,7 +25,6 @@ function mountReddittor(): void {
   const setOriginalPageHidden = (hidden: boolean) => {
     if (!document.body) return;
     document.body.style.overflow = hidden ? 'hidden' : '';
-    // Pause any auto-playing videos on the underlying Reddit page
     if (hidden) {
       document.querySelectorAll('video').forEach((v) => {
         try {
@@ -58,7 +58,7 @@ function mountReddittor(): void {
             renderState();
           }}
         >
-          Open Reddittor
+          ← Back to Reddittor
         </button>,
         appContainer
       );

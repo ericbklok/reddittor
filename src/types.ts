@@ -1,4 +1,13 @@
-export type FeedSort = 'hot' | 'new' | 'top_day' | 'top_week' | 'top_month' | 'rising';
+export type FeedSort =
+  | 'best'
+  | 'hot'
+  | 'new'
+  | 'top_day'
+  | 'top_week'
+  | 'top_month'
+  | 'top_year'
+  | 'top_all'
+  | 'rising';
 
 export type CommentSort = 'best' | 'top' | 'new' | 'qa' | 'controversial';
 

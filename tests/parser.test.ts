@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import { buildFeedUrl } from '../src/fetcher';
 import { parseHtml, parsePostsFromDocument, parseThreadFromDocument } from '../src/parser';
 import { sanitizeRedditHtml } from '../src/sanitize';
+
+describe('buildFeedUrl', () => {
+  it('builds account Home feed URLs including Best and Top time ranges', () => {
+    expect(buildFeedUrl({ kind: 'home' }, 'best')).toBe('/best/');
+    expect(buildFeedUrl({ kind: 'home' }, 'hot')).toBe('/hot/');
+    expect(buildFeedUrl({ kind: 'home' }, 'top_day')).toBe('/top/?t=day');
+    expect(buildFeedUrl({ kind: 'home' }, 'top_year')).toBe('/top/?t=year');
+    expect(buildFeedUrl({ kind: 'home' }, 'top_all')).toBe('/top/?t=all');
+  });
+
+  it('builds subreddit and multireddit URLs', () => {
+    expect(buildFeedUrl({ kind: 'subreddit', subreddit: 'apple' }, 'top_week')).toBe('/r/apple/top/?t=week');
+    expect(buildFeedUrl({ kind: 'all_followed', subreddits: ['apple', 'ios'] }, 'hot')).toBe('/r/apple+ios/hot/');
+  });
+});
 
 describe('sanitizeRedditHtml', () => {
   it('strips script tags and unsafe event handlers while preserving links and formatting', () => {

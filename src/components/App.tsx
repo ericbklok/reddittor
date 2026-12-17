@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { fetchFeedPage } from '../fetcher';
+import { fetchFeedPage, type FeedTarget } from '../fetcher';
 import {
   loadPreferences,
   loadReadPostIds,
@@ -31,21 +31,19 @@ export function App({ onViewOriginalReddit }: AppProps) {
   const [prefs, setPrefs] = useState<UserPreferences>(() => loadPreferences());
   const [readPostIds, setReadPostIds] = useState<Set<string>>(() => loadReadPostIds());
 
-  // Initialize selected feed from current URL if visiting /r/<subname>
+  // Default to the user's account Home feed unless they opened a specific /r/<subname> URL
   const [selectedFeed, setSelectedFeed] = useState<string>(() => {
     const match = window.location.pathname.match(/^\/r\/([A-Za-z0-9_]+)/i);
     if (match && match[1] && match[1].toLowerCase() !== 'popular' && match[1].toLowerCase() !== 'all') {
       return match[1];
     }
-    return '__ALL__';
+    return '__HOME__';
   });
 
   const [sort, setSort] = useState<FeedSort>('hot');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
 
-  // In-memory feed cache keyed by `${selectedFeed}:${sort}` so switching feeds
-  // or opening/closing threads never wipes loaded posts or scroll position.
   const [feedCache, setFeedCache] = useState<Record<string, CachedFeed>>({});
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -55,10 +53,18 @@ export function App({ onViewOriginalReddit }: AppProps) {
   const feedKey = `${selectedFeed}:${sort}`;
   const currentFeed = feedCache[feedKey] ?? { posts: [], nextPageUrl: null };
 
-  const targetSubreddits = useMemo(
-    () => (selectedFeed === '__ALL__' ? prefs.followedSubreddits : [selectedFeed]),
-    [selectedFeed, prefs.followedSubreddits]
-  );
+  const feedTarget: FeedTarget = useMemo(() => {
+    if (selectedFeed === '__HOME__') return { kind: 'home' };
+    if (selectedFeed === '__ALL__') return { kind: 'all_followed', subreddits: prefs.followedSubreddits };
+    return { kind: 'subreddit', subreddit: selectedFeed };
+  }, [selectedFeed, prefs.followedSubreddits]);
+
+  const targetSignature =
+    feedTarget.kind === 'home'
+      ? '__HOME__'
+      : feedTarget.kind === 'subreddit'
+      ? feedTarget.subreddit
+      : feedTarget.subreddits.join('+');
 
   const loadFeed = async (forceRefresh = false) => {
     if (!forceRefresh && feedCache[feedKey] && feedCache[feedKey].posts.length > 0) {
@@ -74,7 +80,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
     setError(null);
 
     try {
-      const page = await fetchFeedPage(targetSubreddits, sort, null, controller.signal);
+      const page = await fetchFeedPage(feedTarget, sort, null, controller.signal);
       if (controller.signal.aborted) return;
       setFeedCache((prev) => ({
         ...prev,
@@ -91,21 +97,25 @@ export function App({ onViewOriginalReddit }: AppProps) {
   useEffect(() => {
     void loadFeed(false);
     return () => abortRef.current?.abort();
-  }, [feedKey, targetSubreddits.join('+')]);
+  }, [feedKey, targetSignature]);
 
   const handleLoadMore = async () => {
-    if (!currentFeed.nextPageUrl || loadingMore) return;
+    if (!currentFeed.nextPageUrl || loadingMore || loading) return;
     setLoadingMore(true);
     setError(null);
     try {
-      const page = await fetchFeedPage(targetSubreddits, sort, currentFeed.nextPageUrl);
+      const page = await fetchFeedPage(feedTarget, sort, currentFeed.nextPageUrl);
       setFeedCache((prev) => {
         const existing = prev[feedKey] ?? { posts: [], nextPageUrl: null };
         const seen = new Set(existing.posts.map((p) => p.id));
-        const merged = [...existing.posts, ...page.posts.filter((p) => !seen.has(p.id))];
+        const newPosts = page.posts.filter((p) => !seen.has(p.id));
         return {
           ...prev,
-          [feedKey]: { posts: merged, nextPageUrl: page.nextPageUrl },
+          [feedKey]: {
+            posts: [...existing.posts, ...newPosts],
+            // Stop infinite scroll if the next page yielded zero new posts
+            nextPageUrl: newPosts.length > 0 ? page.nextPageUrl : null,
+          },
         };
       });
     } catch (err: unknown) {
@@ -140,7 +150,14 @@ export function App({ onViewOriginalReddit }: AppProps) {
     };
     handleUpdatePrefs(next);
     if (selectedFeed.toLowerCase() === sub.toLowerCase()) {
-      setSelectedFeed('__ALL__');
+      setSelectedFeed('__HOME__');
+    }
+  };
+
+  const handleSelectFeed = (feed: string) => {
+    setSelectedFeed(feed);
+    if (feed !== '__HOME__' && sort === 'best') {
+      setSort('hot');
     }
   };
 
@@ -150,7 +167,12 @@ export function App({ onViewOriginalReddit }: AppProps) {
   };
 
   const resolvedTheme = resolveTheme(prefs.theme);
-  const feedTitle = selectedFeed === '__ALL__' ? 'All Followed' : `r/${selectedFeed}`;
+  const feedTitle =
+    selectedFeed === '__HOME__'
+      ? 'My Home'
+      : selectedFeed === '__ALL__'
+      ? 'All Followed'
+      : `r/${selectedFeed}`;
 
   return (
     <div class="rd-app" data-theme={resolvedTheme}>
@@ -158,7 +180,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
         isOpen={sidebarOpen}
         selectedFeed={selectedFeed}
         prefs={prefs}
-        onSelectFeed={(f) => setSelectedFeed(f)}
+        onSelectFeed={handleSelectFeed}
         onAddSubreddit={handleAddSubreddit}
         onRemoveSubreddit={handleRemoveSubreddit}
         onUpdatePrefs={handleUpdatePrefs}
@@ -166,10 +188,11 @@ export function App({ onViewOriginalReddit }: AppProps) {
         onViewOriginalReddit={onViewOriginalReddit}
       />
 
-      <main class="rd-main">
+      <main class={`rd-main${selectedPost ? ' has-thread' : ''}`}>
         <FeedView
           feedKey={feedKey}
           title={feedTitle}
+          isHomeFeed={selectedFeed === '__HOME__'}
           posts={currentFeed.posts}
           sort={sort}
           density={prefs.density}

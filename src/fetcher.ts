@@ -10,22 +10,41 @@ export class FetchError extends Error {
   }
 }
 
-export function buildFeedUrl(subreddits: string[], sort: FeedSort): string {
-  const subPath = subreddits.length > 0 ? subreddits.join('+') : 'popular';
+export type FeedTarget =
+  | { kind: 'home' }
+  | { kind: 'all_followed'; subreddits: string[] }
+  | { kind: 'subreddit'; subreddit: string };
+
+export function buildFeedUrl(target: FeedTarget, sort: FeedSort): string {
+  const prefix =
+    target.kind === 'home'
+      ? ''
+      : target.kind === 'subreddit'
+      ? `/r/${target.subreddit}`
+      : target.subreddits.length > 0
+      ? `/r/${target.subreddits.join('+')}`
+      : '/r/popular';
+
   switch (sort) {
+    case 'best':
+      return target.kind === 'home' ? '/best/' : `${prefix}/hot/`;
     case 'new':
-      return `/r/${subPath}/new/`;
+      return `${prefix}/new/`;
     case 'rising':
-      return `/r/${subPath}/rising/`;
+      return `${prefix}/rising/`;
     case 'top_day':
-      return `/r/${subPath}/top/?t=day`;
+      return `${prefix}/top/?t=day`;
     case 'top_week':
-      return `/r/${subPath}/top/?t=week`;
+      return `${prefix}/top/?t=week`;
     case 'top_month':
-      return `/r/${subPath}/top/?t=month`;
+      return `${prefix}/top/?t=month`;
+    case 'top_year':
+      return `${prefix}/top/?t=year`;
+    case 'top_all':
+      return `${prefix}/top/?t=all`;
     case 'hot':
     default:
-      return `/r/${subPath}/hot/`;
+      return `${prefix}/hot/`;
   }
 }
 
@@ -63,14 +82,26 @@ async function fetchHtmlDocument(url: string, signal?: AbortSignal): Promise<Doc
 }
 
 export async function fetchFeedPage(
-  subreddits: string[],
+  target: FeedTarget,
   sort: FeedSort,
   nextPageUrl?: string | null,
   signal?: AbortSignal
 ): Promise<FeedPage> {
-  const url = nextPageUrl || buildFeedUrl(subreddits, sort);
+  const baseUrl = buildFeedUrl(target, sort);
+  const url = nextPageUrl || baseUrl;
   const doc = await fetchHtmlDocument(url, signal);
-  return parsePostsFromDocument(doc);
+  const page = parsePostsFromDocument(doc);
+
+  // Fallback cursor if Reddit did not include a faceplate-partial pagination link
+  if (!page.nextPageUrl && page.posts.length > 0) {
+    const lastId = page.posts[page.posts.length - 1].id;
+    if (lastId && lastId.startsWith('t3_')) {
+      const sep = baseUrl.includes('?') ? '&' : '?';
+      page.nextPageUrl = `${baseUrl}${sep}after=${encodeURIComponent(lastId)}`;
+    }
+  }
+
+  return page;
 }
 
 export async function fetchThread(
