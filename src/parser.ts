@@ -1,0 +1,346 @@
+import { sanitizeRedditHtml } from './sanitize';
+import type { CommentNode, FeedPage, MoreCommentsStub, Post, ThreadData } from './types';
+
+function parseOptionalInt(val: string | null | undefined): number | null {
+  if (val === null || val === undefined || val.trim() === '') return null;
+  const cleaned = val.trim().replace(/,/g, '');
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? Math.trunc(n) : null;
+}
+
+function isTruthyAttr(el: Element, ...names: string[]): boolean {
+  for (const name of names) {
+    if (el.hasAttribute(name)) {
+      const val = el.getAttribute(name);
+      if (val === '' || val === 'true' || val === '1' || val === name) return true;
+    }
+  }
+  return false;
+}
+
+function extractDomain(url?: string): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url, 'https://www.reddit.com');
+    return parsed.hostname.replace(/^www\./, '');
+  } catch {
+    return undefined;
+  }
+}
+
+function normalizePostType(raw: string | null, contentHref?: string, mediaUrls?: string[]): Post['postType'] {
+  const lower = (raw ?? '').toLowerCase();
+  if (lower === 'text' || lower === 'self') return 'text';
+  if (lower === 'image') return 'image';
+  if (lower === 'gallery' || (mediaUrls && mediaUrls.length > 1)) return 'gallery';
+  if (lower === 'video' || lower === 'hosted:video' || lower === 'gif') return 'video';
+  if (lower === 'link' || lower === 'crosspost') return 'link';
+  if (mediaUrls && mediaUrls.length === 1) return 'image';
+  if (contentHref && !contentHref.includes('reddit.com/r/')) return 'link';
+  return 'unknown';
+}
+
+function extractPostMedia(postEl: Element): { mediaUrls: string[]; thumbnailUrl?: string; videoPosterUrl?: string } {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+
+  const addUrl = (raw?: string | null) => {
+    if (!raw) return;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('data:') || trimmed.includes('communityIcon') || trimmed.includes('avatar')) {
+      return;
+    }
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      urls.push(trimmed);
+    }
+  };
+
+  // Gallery or post media container images
+  const mediaContainer = postEl.querySelector('[slot="post-media-container"]') ?? postEl;
+  const imgs = mediaContainer.querySelectorAll('img');
+  for (const img of Array.from(imgs)) {
+    const src = img.getAttribute('src') || img.getAttribute('data-lazy-src');
+    if (src && (src.includes('redd.it') || src.includes('redditmedia.com') || img.closest('gallery-carousel, [slot="post-media-container"]'))) {
+      addUrl(src);
+    }
+  }
+
+  // Fallback: content-href pointing directly to an image
+  const contentHref = postEl.getAttribute('content-href');
+  if (contentHref && /\.(png|jpe?g|gif|webp)(\?|$)/i.test(contentHref)) {
+    addUrl(contentHref);
+  }
+
+  // Video poster
+  const player = postEl.querySelector('shreddit-player, shreddit-player-2, video');
+  const videoPosterUrl = player?.getAttribute('poster') || undefined;
+
+  // Thumbnail fallback
+  const thumbImg = postEl.querySelector('[slot="thumbnail"] img');
+  const thumbnailUrl = thumbImg?.getAttribute('src') || urls[0] || videoPosterUrl;
+
+  return { mediaUrls: urls, thumbnailUrl, videoPosterUrl };
+}
+
+function extractPostBodyHtml(postEl: Element): string | undefined {
+  const bodyEl =
+    postEl.querySelector('[slot="text-body"] [id$="-post-rtjson-content"]') ??
+    postEl.querySelector('[slot="text-body"]') ??
+    postEl.querySelector('[id$="-post-rtjson-content"]');
+  if (!bodyEl) return undefined;
+  const sanitized = sanitizeRedditHtml(bodyEl.innerHTML);
+  return sanitized || undefined;
+}
+
+/**
+ * Parse a single `<shreddit-post>` element into a `Post` model.
+ * Returns `null` for ads/promoted posts or malformed nodes.
+ */
+export function parsePostElement(postEl: Element): Post | null {
+  const tag = postEl.tagName.toLowerCase();
+  if (tag === 'shreddit-ad-post' || postEl.closest('shreddit-ad-post')) return null;
+  if (isTruthyAttr(postEl, 'promoted', 'is-promoted')) return null;
+
+  const id = postEl.getAttribute('id') || postEl.getAttribute('post-id') || '';
+  const permalink = postEl.getAttribute('permalink') || '';
+  const title =
+    postEl.getAttribute('post-title')?.trim() ||
+    postEl.querySelector('[slot="title"]')?.textContent?.trim() ||
+    '';
+
+  if (!id && !permalink) return null;
+  if (!title) return null;
+
+  const subPrefixed =
+    postEl.getAttribute('subreddit-prefixed-name') ||
+    postEl.getAttribute('subreddit-name') ||
+    '';
+  const subreddit = subPrefixed.replace(/^r\//i, '') || (permalink.match(/^\/r\/([^/]+)/i)?.[1] ?? '');
+
+  const author = (postEl.getAttribute('author') || '[deleted]').replace(/^u\//i, '');
+  const contentHref = postEl.getAttribute('content-href') || undefined;
+  const domain = postEl.getAttribute('domain') || extractDomain(contentHref);
+  const { mediaUrls, thumbnailUrl, videoPosterUrl } = extractPostMedia(postEl);
+  const bodyHtml = extractPostBodyHtml(postEl);
+
+  const flairEl = postEl.querySelector('shreddit-post-flair, [slot="post-flair"]');
+  const flair = flairEl?.textContent?.trim() || undefined;
+
+  return {
+    id: id || permalink,
+    title,
+    author,
+    subreddit,
+    permalink: permalink.startsWith('/') ? permalink : `/${permalink}`,
+    contentHref,
+    domain,
+    score: parseOptionalInt(postEl.getAttribute('score')),
+    commentCount: parseOptionalInt(postEl.getAttribute('comment-count')),
+    createdTimestamp: postEl.getAttribute('created-timestamp') || postEl.querySelector('faceplate-timeago')?.getAttribute('ts') || undefined,
+    postType: normalizePostType(postEl.getAttribute('post-type'), contentHref, mediaUrls),
+    bodyHtml,
+    thumbnailUrl,
+    mediaUrls,
+    videoPosterUrl,
+    flair,
+    isStickied: isTruthyAttr(postEl, 'stickied', 'is-stickied'),
+    isNsfw: isTruthyAttr(postEl, 'nsfw', 'is-nsfw'),
+    isSpoiler: isTruthyAttr(postEl, 'spoiler', 'is-spoiler'),
+  };
+}
+
+/**
+ * Parse a subreddit or multireddit listing HTML document into posts + nextPageUrl.
+ * Automatically filters out all ads and promoted posts.
+ */
+export function parsePostsFromDocument(doc: Document): FeedPage {
+  const posts: Post[] = [];
+  const seenIds = new Set<string>();
+
+  const postElements = doc.querySelectorAll('shreddit-post');
+  for (const el of Array.from(postElements)) {
+    const parsed = parsePostElement(el);
+    if (parsed && !seenIds.has(parsed.id)) {
+      seenIds.add(parsed.id);
+      posts.push(parsed);
+    }
+  }
+
+  // Extract next pagination partial URL (e.g. /svc/shreddit/community-more-posts/...)
+  let nextPageUrl: string | null = null;
+  const partials = doc.querySelectorAll('faceplate-partial[src]');
+  for (const p of Array.from(partials)) {
+    const src = p.getAttribute('src') || '';
+    if (src.includes('community-more-posts') || src.includes('feeds/') || src.includes('after=')) {
+      nextPageUrl = src;
+      break;
+    }
+  }
+
+  // Fallback: look for a "next" link with ?after=
+  if (!nextPageUrl) {
+    const nextLink = doc.querySelector('a[href*="after="]');
+    if (nextLink) {
+      nextPageUrl = nextLink.getAttribute('href');
+    }
+  }
+
+  return { posts, nextPageUrl };
+}
+
+/**
+ * Find the comment body element strictly owned by `commentEl` (never stealing
+ * text from a nested child `<shreddit-comment>`).
+ */
+function findOwnedCommentBody(commentEl: Element): Element | null {
+  const candidates = commentEl.querySelectorAll('[slot="comment"], [id$="-comment-rtjson-content"], [id$="-post-rtjson-content"]');
+  for (const candidate of Array.from(candidates)) {
+    if (candidate.closest('shreddit-comment') === commentEl) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function parseSingleCommentElement(commentEl: Element, opAuthor?: string): CommentNode | null {
+  const id = commentEl.getAttribute('thingid') || commentEl.getAttribute('id') || '';
+  if (!id) return null;
+
+  const rawAuthor = (commentEl.getAttribute('author') || '[deleted]').replace(/^u\//i, '');
+  const isDeleted =
+    rawAuthor === '[deleted]' ||
+    isTruthyAttr(commentEl, 'is-author-deleted', 'deleted', 'is-comment-deleted');
+
+  const bodyEl = findOwnedCommentBody(commentEl);
+  const rawHtml = bodyEl ? bodyEl.innerHTML : '';
+  const bodyHtml = rawHtml ? sanitizeRedditHtml(rawHtml) : isDeleted ? '<p><em>[deleted]</em></p>' : '';
+  const bodyText = (bodyEl?.textContent || (isDeleted ? '[deleted]' : '')).trim();
+
+  const depth = parseOptionalInt(commentEl.getAttribute('depth')) ?? 0;
+  const score = parseOptionalInt(commentEl.getAttribute('score'));
+  const parentId = commentEl.getAttribute('parentid') || undefined;
+  const permalink = commentEl.getAttribute('permalink') || undefined;
+
+  let createdTimestamp = commentEl.getAttribute('created') || commentEl.getAttribute('created-timestamp') || undefined;
+  if (!createdTimestamp) {
+    const timeagos = commentEl.querySelectorAll('faceplate-timeago, time');
+    for (const t of Array.from(timeagos)) {
+      if (t.closest('shreddit-comment') === commentEl) {
+        createdTimestamp = t.getAttribute('ts') || t.getAttribute('datetime') || undefined;
+        break;
+      }
+    }
+  }
+
+  const isOP =
+    isTruthyAttr(commentEl, 'is-op', 'is-submitter') ||
+    (Boolean(opAuthor) && opAuthor !== '[deleted]' && rawAuthor.toLowerCase() === opAuthor!.toLowerCase());
+
+  const isStickied = isTruthyAttr(commentEl, 'is-stickied', 'stickied');
+
+  return {
+    id,
+    parentId,
+    author: rawAuthor,
+    score,
+    createdTimestamp,
+    permalink,
+    depth,
+    bodyHtml,
+    bodyText,
+    isOP,
+    isDeleted,
+    isStickied,
+    children: [],
+    moreStubs: [],
+  };
+}
+
+function extractMoreStubs(root: ParentNode): MoreCommentsStub[] {
+  const stubs: MoreCommentsStub[] = [];
+  const partials = root.querySelectorAll('faceplate-partial[src*="more-comments"]');
+  let idx = 0;
+  for (const el of Array.from(partials)) {
+    const src = el.getAttribute('src');
+    if (!src) continue;
+    const ownerComment = el.parentElement?.closest('shreddit-comment');
+    const parentId = ownerComment?.getAttribute('thingid') || undefined;
+    const parentDepth = parseOptionalInt(ownerComment?.getAttribute('depth'));
+    const depth = parentDepth !== null ? parentDepth + 1 : 0;
+    const label = el.textContent?.trim() || 'Load more replies';
+    stubs.push({
+      id: `more-${idx++}-${src.slice(-16)}`,
+      src,
+      label: label.length > 60 ? 'Load more replies' : label,
+      depth,
+      parentId,
+    });
+  }
+  return stubs;
+}
+
+/**
+ * Parse a forest of `<shreddit-comment>` elements from a document or partial.
+ * Supports both nested `<shreddit-comment>` DOM hierarchy and flat `parentid` linking.
+ */
+export function parseCommentsFromDocument(doc: Document, opAuthor?: string): {
+  comments: CommentNode[];
+  topLevelMoreStubs: MoreCommentsStub[];
+} {
+  const allEls = Array.from(doc.querySelectorAll('shreddit-comment'));
+  const nodeMap = new Map<string, CommentNode>();
+  const orderedNodes: CommentNode[] = [];
+  const domParentMap = new Map<string, string>();
+
+  for (const el of allEls) {
+    const node = parseSingleCommentElement(el, opAuthor);
+    if (!node || nodeMap.has(node.id)) continue;
+    nodeMap.set(node.id, node);
+    orderedNodes.push(node);
+
+    const parentCommentEl = el.parentElement?.closest('shreddit-comment');
+    const domParentId = parentCommentEl?.getAttribute('thingid') || parentCommentEl?.getAttribute('id');
+    if (domParentId) {
+      domParentMap.set(node.id, domParentId);
+    }
+  }
+
+  const roots: CommentNode[] = [];
+  for (const node of orderedNodes) {
+    const parentKey = domParentMap.get(node.id) ?? node.parentId;
+    if (parentKey && nodeMap.has(parentKey) && parentKey !== node.id) {
+      nodeMap.get(parentKey)!.children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+
+  // Attach "load more comments" stubs to their owning comment or to top-level
+  const allStubs = extractMoreStubs(doc);
+  const topLevelMoreStubs: MoreCommentsStub[] = [];
+  for (const stub of allStubs) {
+    if (stub.parentId && nodeMap.has(stub.parentId)) {
+      nodeMap.get(stub.parentId)!.moreStubs.push(stub);
+    } else {
+      topLevelMoreStubs.push(stub);
+    }
+  }
+
+  return { comments: roots, topLevelMoreStubs };
+}
+
+/**
+ * Parse a full Reddit thread page (post + comment tree).
+ */
+export function parseThreadFromDocument(doc: Document, fallbackPost?: Post): ThreadData {
+  const postEl = doc.querySelector('shreddit-post');
+  const parsedPost = postEl ? parsePostElement(postEl) : null;
+  const post = parsedPost ?? fallbackPost ?? null;
+  const { comments, topLevelMoreStubs } = parseCommentsFromDocument(doc, post?.author);
+  return { post, comments, topLevelMoreStubs };
+}
+
+export function parseHtml(html: string): Document {
+  return new DOMParser().parseFromString(html, 'text/html');
+}

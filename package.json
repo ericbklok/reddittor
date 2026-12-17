@@ -1,0 +1,23 @@
+{
+  "name": "reddittor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Ad-free, read-only Reddit client userscript for iPhone and iPad Safari with persistent scroll, subreddit following, and fast comment navigation.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "preact": "^10.25.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.24.2",
+    "happy-dom": "^16.7.0",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}

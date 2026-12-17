@@ -1,0 +1,198 @@
+import { useEffect, useRef } from 'preact/hooks';
+import { loadScrollBookmarks, saveScrollBookmark } from '../storage';
+import type { DensityMode, FeedSort, Post } from '../types';
+import { formatRelativeTime, formatScore } from '../utils/format';
+
+export interface FeedViewProps {
+  feedKey: string;
+  title: string;
+  posts: Post[];
+  sort: FeedSort;
+  density: DensityMode;
+  selectedPostId: string | null;
+  readPostIds: Set<string>;
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+  hasMore: boolean;
+  onOpenSidebar: () => void;
+  onChangeSort: (sort: FeedSort) => void;
+  onSelectPost: (post: Post) => void;
+  onRefresh: () => void;
+  onLoadMore: () => void;
+}
+
+const SORT_OPTIONS: Array<{ value: FeedSort; label: string }> = [
+  { value: 'hot', label: 'Hot' },
+  { value: 'new', label: 'New' },
+  { value: 'top_day', label: 'Top Today' },
+  { value: 'top_week', label: 'Top Week' },
+  { value: 'top_month', label: 'Top Month' },
+  { value: 'rising', label: 'Rising' },
+];
+
+export function FeedView({
+  feedKey,
+  title,
+  posts,
+  sort,
+  density,
+  selectedPostId,
+  readPostIds,
+  loading,
+  loadingMore,
+  error,
+  hasMore,
+  onOpenSidebar,
+  onChangeSort,
+  onSelectPost,
+  onRefresh,
+  onLoadMore,
+}: FeedViewProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const restoredForKey = useRef<string | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+
+  // Restore saved scroll position once posts for this feedKey are loaded
+  useEffect(() => {
+    if (loading || posts.length === 0) return;
+    if (restoredForKey.current === feedKey) return;
+    restoredForKey.current = feedKey;
+
+    const bookmarks = loadScrollBookmarks();
+    const saved = bookmarks[feedKey];
+    const el = scrollRef.current;
+    if (!el || !saved) return;
+
+    requestAnimationFrame(() => {
+      if (saved.topPostId) {
+        const targetCard = el.querySelector(`[data-post-id="${CSS.escape(saved.topPostId)}"]`) as HTMLElement | null;
+        if (targetCard) {
+          el.scrollTop = targetCard.offsetTop;
+          return;
+        }
+      }
+      el.scrollTop = saved.scrollTop;
+    });
+  }, [feedKey, loading, posts.length]);
+
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      // Find the first post card currently visible near the top of the scroll viewport
+      const cards = el.querySelectorAll<HTMLElement>('[data-post-id]');
+      let topPostId: string | undefined;
+      for (const card of Array.from(cards)) {
+        if (card.offsetTop + card.offsetHeight >= el.scrollTop + 8) {
+          topPostId = card.dataset.postId;
+          break;
+        }
+      }
+      saveScrollBookmark(feedKey, {
+        scrollTop: el.scrollTop,
+        topPostId,
+        savedAt: Date.now(),
+      });
+    }, 200);
+  };
+
+  return (
+    <section class="rd-feed-pane" aria-label="Post Feed">
+      <header class="rd-header">
+        <button type="button" class="rd-btn ghost" onClick={onOpenSidebar} aria-label="Open Subreddits">
+          ☰
+        </button>
+        <div class="rd-header-title">{title}</div>
+        <button type="button" class="rd-btn sm" onClick={onRefresh} disabled={loading} title="Refresh feed">
+          ↻
+        </button>
+      </header>
+
+      <div class="rd-sort-bar" role="tablist" aria-label="Sort posts">
+        {SORT_OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            class={`rd-pill${sort === opt.value ? ' active' : ''}`}
+            onClick={() => onChangeSort(opt.value)}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      <div class="rd-scroll" ref={scrollRef} onScroll={handleScroll}>
+        {loading && posts.length === 0 && (
+          <div class="rd-state">
+            <div>Loading posts…</div>
+          </div>
+        )}
+
+        {error && (
+          <div class="rd-state">
+            <div style="color: var(--nsfw);">{error}</div>
+            <button type="button" class="rd-btn primary sm" onClick={onRefresh}>
+              Retry
+            </button>
+          </div>
+        )}
+
+        {!loading && !error && posts.length === 0 && (
+          <div class="rd-state">
+            <div>No posts found for this feed.</div>
+            <button type="button" class="rd-btn sm" onClick={onRefresh}>
+              Refresh
+            </button>
+          </div>
+        )}
+
+        {posts.map((post) => {
+          const isRead = readPostIds.has(post.id);
+          const isSelected = selectedPostId === post.id;
+          return (
+            <article
+              key={post.id}
+              data-post-id={post.id}
+              class={`rd-post-card${isRead ? ' read' : ''}${isSelected ? ' selected' : ''}${
+                density === 'compact' ? ' compact' : ''
+              }`}
+              onClick={() => onSelectPost(post)}
+            >
+              <div class="rd-post-main">
+                <div class="rd-post-meta">
+                  <span class="rd-sub-tag">r/{post.subreddit}</span>
+                  <span>· u/{post.author}</span>
+                  {post.createdTimestamp && <span>· {formatRelativeTime(post.createdTimestamp)}</span>}
+                  {post.isStickied && <span class="rd-badge sticky">Pinned</span>}
+                  {post.isNsfw && <span class="rd-badge nsfw">NSFW</span>}
+                  {post.flair && <span class="rd-badge">{post.flair}</span>}
+                </div>
+                <h3 class="rd-post-title">{post.title}</h3>
+                <div class="rd-post-stats">
+                  <span>▲ {formatScore(post.score)}</span>
+                  <span>💬 {post.commentCount ?? '•'}</span>
+                  {post.domain && !post.domain.includes('reddit.com') && <span>{post.domain}</span>}
+                </div>
+              </div>
+              {post.thumbnailUrl && density !== 'compact' && (
+                <img class="rd-thumb" src={post.thumbnailUrl} alt="" loading="lazy" />
+              )}
+            </article>
+          );
+        })}
+
+        {posts.length > 0 && hasMore && (
+          <div class="rd-load-more">
+            <button type="button" class="rd-btn" onClick={onLoadMore} disabled={loadingMore}>
+              {loadingMore ? 'Loading more…' : 'Load more posts'}
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

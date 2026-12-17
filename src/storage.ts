@@ -1,0 +1,136 @@
+import type { ScrollBookmark, UserPreferences } from './types';
+
+const PREFS_KEY = 'reddittor:v1:prefs';
+const READ_POSTS_KEY = 'reddittor:v1:readPosts';
+const SCROLL_KEY = 'reddittor:v1:scroll';
+const MAX_READ_POSTS = 2000;
+
+export const DEFAULT_PREFS: UserPreferences = {
+  followedSubreddits: ['technology', 'apple', 'ios', 'ipad', 'programming', 'worldnews'],
+  theme: 'auto',
+  density: 'comfortable',
+  hideAutoMod: false,
+  hideNsfw: false,
+};
+
+function safeGetItem(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota or private-browsing errors
+  }
+}
+
+export function normalizeSubredditName(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^\/?r\//i, '').replace(/\/+$/, '').trim();
+  if (!cleaned || !/^[A-Za-z0-9_]{2,21}$/.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
+}
+
+export function loadPreferences(): UserPreferences {
+  const raw = safeGetItem(PREFS_KEY);
+  if (!raw) return { ...DEFAULT_PREFS, followedSubreddits: [...DEFAULT_PREFS.followedSubreddits] };
+  try {
+    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    const subs = Array.isArray(parsed.followedSubreddits)
+      ? parsed.followedSubreddits
+          .map((s) => (typeof s === 'string' ? normalizeSubredditName(s) : null))
+          .filter((s): s is string => s !== null)
+      : [...DEFAULT_PREFS.followedSubreddits];
+    return {
+      followedSubreddits: Array.from(new Set(subs)),
+      theme: parsed.theme ?? DEFAULT_PREFS.theme,
+      density: parsed.density ?? DEFAULT_PREFS.density,
+      hideAutoMod: Boolean(parsed.hideAutoMod),
+      hideNsfw: Boolean(parsed.hideNsfw),
+    };
+  } catch {
+    return { ...DEFAULT_PREFS, followedSubreddits: [...DEFAULT_PREFS.followedSubreddits] };
+  }
+}
+
+export function savePreferences(prefs: UserPreferences): void {
+  safeSetItem(PREFS_KEY, JSON.stringify(prefs));
+}
+
+export function loadReadPostIds(): Set<string> {
+  const raw = safeGetItem(READ_POSTS_KEY);
+  if (!raw) return new Set();
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.filter((x): x is string => typeof x === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+export function markPostRead(postId: string, existing?: Set<string>): Set<string> {
+  const set = existing ? new Set(existing) : loadReadPostIds();
+  set.add(postId);
+  const arr = Array.from(set);
+  const trimmed = arr.length > MAX_READ_POSTS ? arr.slice(arr.length - MAX_READ_POSTS) : arr;
+  safeSetItem(READ_POSTS_KEY, JSON.stringify(trimmed));
+  return new Set(trimmed);
+}
+
+export function loadScrollBookmarks(): Record<string, ScrollBookmark> {
+  const raw = safeGetItem(SCROLL_KEY);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, ScrollBookmark>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveScrollBookmark(feedKey: string, bookmark: ScrollBookmark): void {
+  const all = loadScrollBookmarks();
+  all[feedKey] = bookmark;
+  // Keep at most 40 feed bookmarks (most recent)
+  const entries = Object.entries(all).sort((a, b) => b[1].savedAt - a[1].savedAt).slice(0, 40);
+  safeSetItem(SCROLL_KEY, JSON.stringify(Object.fromEntries(entries)));
+}
+
+export function exportSettingsJson(prefs: UserPreferences): string {
+  return JSON.stringify(
+    {
+      app: 'reddittor',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      preferences: prefs,
+    },
+    null,
+    2
+  );
+}
+
+export function importSettingsJson(jsonText: string): UserPreferences | null {
+  try {
+    const parsed = JSON.parse(jsonText) as { preferences?: Partial<UserPreferences> } | Partial<UserPreferences>;
+    const source = 'preferences' in parsed && parsed.preferences ? parsed.preferences : (parsed as Partial<UserPreferences>);
+    if (!Array.isArray(source.followedSubreddits)) return null;
+    const subs = source.followedSubreddits
+      .map((s) => (typeof s === 'string' ? normalizeSubredditName(s) : null))
+      .filter((s): s is string => s !== null);
+    return {
+      followedSubreddits: Array.from(new Set(subs)),
+      theme: source.theme ?? DEFAULT_PREFS.theme,
+      density: source.density ?? DEFAULT_PREFS.density,
+      hideAutoMod: Boolean(source.hideAutoMod),
+      hideNsfw: Boolean(source.hideNsfw),
+    };
+  } catch {
+    return null;
+  }
+}
