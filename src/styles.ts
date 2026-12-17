@@ -416,6 +416,41 @@ export const APP_STYLES = `
   color: var(--text-muted);
   margin-bottom: 4px;
 }
+.rd-sub-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px 2px 3px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 12.5px;
+  line-height: 1.2;
+}
+.rd-sub-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: var(--bg-hover);
+}
+.rd-sub-icon-fallback {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-transform: uppercase;
+}
 .rd-sub-tag {
   font-weight: 700;
   color: var(--text);
@@ -426,6 +461,17 @@ export const APP_STYLES = `
   color: var(--text);
   margin: 0 0 6px;
   line-height: 1.35;
+  word-break: break-word;
+}
+.rd-post-excerpt {
+  font-size: 14px;
+  line-height: 1.48;
+  color: var(--text-muted);
+  margin: 0 0 8px;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   word-break: break-word;
 }
 .rd-post-card.compact .rd-post-title {

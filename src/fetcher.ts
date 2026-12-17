@@ -56,7 +56,7 @@ export function buildFeedUrl(target: FeedTarget, sort: FeedSort): string {
 export function buildJsonFeedUrl(target: FeedTarget, sort: FeedSort, after?: string): string {
   const prefix = getTargetPrefix(target);
   let path: string;
-  const params = new URLSearchParams({ raw_json: '1', limit: '25' });
+  const params = new URLSearchParams({ raw_json: '1', limit: '25', sr_detail: '1' });
 
   switch (sort) {
     case 'best':

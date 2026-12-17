@@ -20,6 +20,7 @@ export interface Post {
   title: string;
   author: string;
   subreddit: string; // without "r/" prefix, e.g. "technology"
+  subredditIconUrl?: string;
   permalink: string; // e.g. "/r/technology/comments/abc123/slug/"
   contentHref?: string; // external link or direct media URL
   domain?: string;
@@ -28,6 +29,7 @@ export interface Post {
   createdTimestamp?: string;
   postType: 'text' | 'image' | 'gallery' | 'video' | 'link' | 'unknown';
   bodyHtml?: string;
+  bodyPreviewText?: string;
   thumbnailUrl?: string;
   mediaUrls: string[];
   videoUrl?: string;

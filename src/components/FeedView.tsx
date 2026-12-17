@@ -215,7 +215,9 @@ export function FeedView({
             const isRead = readPostIds.has(post.id);
             const isSelected = selectedPostId === post.id;
             const hasPlayableVideo = Boolean(post.videoHlsUrl || post.videoUrl);
-            const heroUrl = post.mediaUrls[0] || post.videoPosterUrl || post.thumbnailUrl;
+            // Only use verified high-res mediaUrls[0] for full-width cards (never blow up low-res thumbnails)
+            const heroUrl = post.mediaUrls[0] || undefined;
+            const compactThumb = post.mediaUrls[0] || post.videoPosterUrl || post.thumbnailUrl;
             const isCompact = density === 'compact';
 
             return (
@@ -229,8 +231,23 @@ export function FeedView({
               >
                 <div class="rd-post-main">
                   <div class="rd-post-meta">
-                    <span class="rd-sub-tag">r/{post.subreddit}</span>
-                    <span>· u/{post.author}</span>
+                    <span class="rd-sub-pill">
+                      {post.subredditIconUrl ? (
+                        <img
+                          class="rd-sub-icon"
+                          src={post.subredditIconUrl}
+                          alt=""
+                          loading="lazy"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      ) : (
+                        <span class="rd-sub-icon-fallback">{post.subreddit.slice(0, 1) || 'r'}</span>
+                      )}
+                      <span>r/{post.subreddit}</span>
+                    </span>
+                    <span>u/{post.author}</span>
                     {post.createdTimestamp && <span>· {formatRelativeTime(post.createdTimestamp)}</span>}
                     {post.isStickied && <span class="rd-badge sticky">Pinned</span>}
                     {post.isNsfw && <span class="rd-badge nsfw">NSFW</span>}
@@ -244,15 +261,28 @@ export function FeedView({
 
                   {!isCompact && !hasPlayableVideo && heroUrl && (
                     <div class="rd-card-media">
-                      <img class="rd-card-img" src={heroUrl} alt="" loading="lazy" />
+                      <img
+                        class="rd-card-img"
+                        src={heroUrl}
+                        alt=""
+                        loading="lazy"
+                        onLoad={(e) => {
+                          const img = e.currentTarget as HTMLImageElement;
+                          if (img.naturalWidth > 0 && img.naturalWidth < 260) {
+                            const wrap = img.closest('.rd-card-media') as HTMLElement | null;
+                            if (wrap) wrap.style.display = 'none';
+                          }
+                        }}
+                      />
                       {post.mediaUrls.length > 1 && (
                         <span class="rd-media-pill">🖼 {post.mediaUrls.length} photos</span>
                       )}
                       {post.isGif && <span class="rd-media-pill">GIF</span>}
-                      {post.postType === 'video' && !post.isGif && (
-                        <span class="rd-media-pill">▶ Video</span>
-                      )}
                     </div>
+                  )}
+
+                  {!isCompact && !hasPlayableVideo && !heroUrl && post.bodyPreviewText && (
+                    <p class="rd-post-excerpt">{post.bodyPreviewText}</p>
                   )}
 
                   <div class="rd-post-stats">
@@ -262,8 +292,8 @@ export function FeedView({
                   </div>
                 </div>
 
-                {isCompact && heroUrl && (
-                  <img class="rd-thumb" src={heroUrl} alt="" loading="lazy" />
+                {isCompact && compactThumb && (
+                  <img class="rd-thumb" src={compactThumb} alt="" loading="lazy" />
                 )}
               </article>
             );

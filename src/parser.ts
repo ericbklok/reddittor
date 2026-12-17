@@ -131,12 +131,15 @@ export function parsePostElement(postEl: Element): Post | null {
     postEl.getAttribute('subreddit-name') ||
     '';
   const subreddit = subPrefixed.replace(/^r\//i, '') || (permalink.match(/^\/r\/([^/]+)/i)?.[1] ?? '');
+  const subredditIconUrl = postEl.getAttribute('icon') || undefined;
 
   const author = (postEl.getAttribute('author') || '[deleted]').replace(/^u\//i, '');
   const contentHref = postEl.getAttribute('content-href') || undefined;
   const domain = postEl.getAttribute('domain') || extractDomain(contentHref);
   const { mediaUrls, thumbnailUrl, videoUrl, videoHlsUrl, videoPosterUrl, isGif } = extractPostMedia(postEl);
   const bodyHtml = extractPostBodyHtml(postEl);
+  const rawBodyText = postEl.querySelector('[slot="text-body"]')?.textContent?.trim();
+  const bodyPreviewText = rawBodyText ? rawBodyText.replace(/\s+/g, ' ').slice(0, 280) : undefined;
 
   const flairEl = postEl.querySelector('shreddit-post-flair, [slot="post-flair"]');
   const flair = flairEl?.textContent?.trim() || undefined;
@@ -146,6 +149,7 @@ export function parsePostElement(postEl: Element): Post | null {
     title,
     author,
     subreddit,
+    subredditIconUrl,
     permalink: permalink.startsWith('/') ? permalink : `/${permalink}`,
     contentHref,
     domain,
@@ -154,6 +158,7 @@ export function parsePostElement(postEl: Element): Post | null {
     createdTimestamp: postEl.getAttribute('created-timestamp') || postEl.querySelector('faceplate-timeago')?.getAttribute('ts') || undefined,
     postType: normalizePostType(postEl.getAttribute('post-type'), contentHref, mediaUrls),
     bodyHtml,
+    bodyPreviewText,
     thumbnailUrl,
     mediaUrls,
     videoUrl,

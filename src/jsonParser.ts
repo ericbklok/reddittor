@@ -35,6 +35,17 @@ function cleanMediaUrl(u?: string): string | undefined {
   return clean || undefined;
 }
 
+function isLikelyIconUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  return (
+    lower.includes('communityicon') ||
+    lower.includes('styles.redditmedia.com') ||
+    lower.includes('redditstatic.com') ||
+    lower.includes('favicon') ||
+    lower.includes('/avatar')
+  );
+}
+
 function extractMediaFromJsonPost(raw: Record<string, unknown>): {
   mediaUrls: string[];
   thumbnailUrl?: string;
@@ -55,7 +66,7 @@ function extractMediaFromJsonPost(raw: Record<string, unknown>): {
   const seen = new Set<string>();
   const addUrl = (u?: string) => {
     const clean = cleanMediaUrl(u);
-    if (!clean || seen.has(clean)) return;
+    if (!clean || seen.has(clean) || isLikelyIconUrl(clean)) return;
     seen.add(clean);
     mediaUrls.push(clean);
   };
@@ -78,7 +89,7 @@ function extractMediaFromJsonPost(raw: Record<string, unknown>): {
     | {
         reddit_video_preview?: RedditVideoObj;
         images?: Array<{
-          source?: { url?: string };
+          source?: { url?: string; width?: number; height?: number };
           variants?: {
             mp4?: { source?: { url?: string } };
             gif?: { source?: { url?: string } };
@@ -117,14 +128,33 @@ function extractMediaFromJsonPost(raw: Record<string, unknown>): {
     if (/\.gif(\?|$)/i.test(url)) isGif = true;
   }
 
-  const previewUrl = cleanMediaUrl(preview?.images?.[0]?.source?.url);
-  if (mediaUrls.length === 0 && !videoUrl && !videoHlsUrl && d.post_hint === 'image' && previewUrl) {
+  const previewSource = preview?.images?.[0]?.source;
+  const previewUrl = cleanMediaUrl(previewSource?.url);
+  const previewWidth = typeof previewSource?.width === 'number' ? previewSource.width : 0;
+  const previewHeight = typeof previewSource?.height === 'number' ? previewSource.height : 0;
+  const isHighResPreview =
+    Boolean(previewUrl) &&
+    !isLikelyIconUrl(previewUrl!) &&
+    (previewWidth === 0 || (previewWidth >= 320 && previewHeight >= 180));
+
+  // Only promote previewUrl to a full-width hero image if it's genuinely high-res (and not a self-post link logo)
+  if (
+    mediaUrls.length === 0 &&
+    !videoUrl &&
+    !videoHlsUrl &&
+    !d.is_self &&
+    isHighResPreview &&
+    previewUrl
+  ) {
     addUrl(previewUrl);
   }
 
   const rawThumb = asString(d.thumbnail);
-  const validThumb = rawThumb && rawThumb.startsWith('http') ? cleanMediaUrl(rawThumb) : undefined;
-  const thumbnailUrl = mediaUrls[0] || previewUrl || validThumb;
+  const validThumb =
+    rawThumb && rawThumb.startsWith('http') && !isLikelyIconUrl(rawThumb)
+      ? cleanMediaUrl(rawThumb)
+      : undefined;
+  const thumbnailUrl = mediaUrls[0] || (isHighResPreview ? previewUrl : undefined) || validThumb;
 
   const hasVideo = Boolean(videoHlsUrl || videoUrl || d.is_video || d.post_hint === 'hosted:video' || d.post_hint === 'rich:video');
   const videoPosterUrl = hasVideo ? previewUrl || validThumb : undefined;
@@ -139,6 +169,11 @@ function extractMediaFromJsonPost(raw: Record<string, unknown>): {
   return { mediaUrls, thumbnailUrl, videoUrl, videoHlsUrl, videoPosterUrl, isGif, postType };
 }
 
+function extractSubredditIcon(d: Record<string, unknown>): string | undefined {
+  const srDetail = d.sr_detail as { community_icon?: string; icon_img?: string } | undefined;
+  return cleanMediaUrl(srDetail?.community_icon) || cleanMediaUrl(srDetail?.icon_img);
+}
+
 export function parseJsonPost(d: Record<string, unknown>): Post | null {
   if (d.promoted || d.is_ad || d.ad_promoted_user_posts) return null;
 
@@ -148,6 +183,7 @@ export function parseJsonPost(d: Record<string, unknown>): Post | null {
   if (!id || !title || !permalink) return null;
 
   const subreddit = asString(d.subreddit) || (permalink.match(/^\/r\/([^/]+)/i)?.[1] ?? '');
+  const subredditIconUrl = extractSubredditIcon(d);
   const author = asString(d.author) || '[deleted]';
   const contentHref = asString(d.url_overridden_by_dest) || asString(d.url);
   const domain = asString(d.domain);
@@ -156,6 +192,10 @@ export function parseJsonPost(d: Record<string, unknown>): Post | null {
 
   const selftextHtml = asString(d.selftext_html);
   const bodyHtml = selftextHtml ? sanitizeRedditHtml(selftextHtml) || undefined : undefined;
+  const rawSelftext = asString(d.selftext)?.trim();
+  const bodyPreviewText = rawSelftext
+    ? rawSelftext.replace(/\s+/g, ' ').slice(0, 280)
+    : undefined;
   const { mediaUrls, thumbnailUrl, videoUrl, videoHlsUrl, videoPosterUrl, isGif, postType } =
     extractMediaFromJsonPost(d);
 
@@ -164,6 +204,7 @@ export function parseJsonPost(d: Record<string, unknown>): Post | null {
     title,
     author,
     subreddit,
+    subredditIconUrl,
     permalink,
     contentHref,
     domain,
@@ -172,6 +213,7 @@ export function parseJsonPost(d: Record<string, unknown>): Post | null {
     createdTimestamp,
     postType,
     bodyHtml,
+    bodyPreviewText,
     thumbnailUrl,
     mediaUrls,
     videoUrl,

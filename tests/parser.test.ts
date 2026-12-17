@@ -26,7 +26,9 @@ describe('buildFeedUrl & buildJsonFeedUrl', () => {
     expect(buildFeedUrl({ kind: 'home' }, 'top_day')).toBe('/top/?t=day');
     expect(buildFeedUrl({ kind: 'home' }, 'top_year')).toBe('/top/?t=year');
     expect(buildFeedUrl({ kind: 'home' }, 'top_all')).toBe('/top/?t=all');
-    expect(buildJsonFeedUrl({ kind: 'home' }, 'top_day')).toBe('/top.json?raw_json=1&limit=25&t=day');
+    expect(buildJsonFeedUrl({ kind: 'home' }, 'top_day')).toBe(
+      '/top.json?raw_json=1&limit=25&sr_detail=1&t=day'
+    );
   });
 
   it('builds subreddit and multireddit URLs', () => {
@@ -36,7 +38,7 @@ describe('buildFeedUrl & buildJsonFeedUrl', () => {
 });
 
 describe('jsonParser', () => {
-  it('parses Reddit JSON feed listing, skips promoted posts, and builds nextPageUrl', () => {
+  it('parses Reddit JSON feed listing, skips promoted posts, extracts subreddit icon, and filters tiny icon previews', () => {
     const listing = {
       kind: 'Listing',
       data: {
@@ -50,12 +52,20 @@ describe('jsonParser', () => {
               title: 'Clean JSON Post',
               author: 'eric',
               subreddit: 'ipad',
+              sr_detail: {
+                community_icon: 'https://styles.redditmedia.com/t5_ipad/styles/communityIcon_abc.png?width=256',
+              },
               permalink: '/r/ipad/comments/ok1/clean_json_post/',
               score: 321,
               num_comments: 42,
               created_utc: 1765900000,
               is_self: true,
+              selftext: 'This is the text body preview for a self post.',
               selftext_html: '<p>Hello JSON</p>',
+              thumbnail: 'https://styles.redditmedia.com/t5_ipad/styles/communityIcon_abc.png',
+              preview: {
+                images: [{ source: { url: 'https://example.com/tiny-logo.png', width: 120, height: 120 } }],
+              },
             },
           },
         ],
@@ -67,8 +77,11 @@ describe('jsonParser', () => {
       id: 't3_ok1',
       title: 'Clean JSON Post',
       subreddit: 'ipad',
+      subredditIconUrl: 'https://styles.redditmedia.com/t5_ipad/styles/communityIcon_abc.png?width=256',
+      bodyPreviewText: 'This is the text body preview for a self post.',
       score: 321,
       commentCount: 42,
+      mediaUrls: [],
     });
     expect(page?.nextPageUrl).toBe('/hot.json?after=t3_next99');
   });
