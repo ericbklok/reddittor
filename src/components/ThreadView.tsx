@@ -10,7 +10,7 @@ import { fetchMoreComments, fetchThread } from '../fetcher';
 import type { CommentNode, CommentSort, MoreCommentsStub, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
 import { extractSubredditFromHref } from '../utils/links';
-import { useTapGuard } from '../utils/touch';
+import { notifyScrollActivity, useDoubleTapGuard } from '../utils/touch';
 import { CommentItem } from './CommentItem';
 import { GalleryCarousel } from './GalleryCarousel';
 import { MediaPlayer } from './MediaPlayer';
@@ -233,8 +233,7 @@ export function ThreadView({
 
   const activePost = fullPost ?? post;
 
-  const threadImgTap = useTapGuard((e) => {
-    e.stopPropagation();
+  const threadImgTap = useDoubleTapGuard(() => {
     if (activePost && activePost.mediaUrls.length > 0) {
       onOpenLightbox(activePost.mediaUrls, 0, activePost.title);
     }
@@ -315,7 +314,7 @@ export function ThreadView({
             </a>
           </header>
 
-          <div class="rd-scroll" ref={scrollRef}>
+          <div class="rd-scroll" ref={scrollRef} onScroll={notifyScrollActivity}>
             <article class="rd-thread-post">
               <div class="rd-post-meta">
                 <button
@@ -355,7 +354,7 @@ export function ThreadView({
                   )}
 
                   {activePost.mediaUrls.length === 1 && (
-                    <div class="rd-media-grid">
+                    <div class="rd-card-media" style="margin: 10px 0;">
                       <img
                         class="rd-media-img"
                         src={activePost.mediaUrls[0]}
@@ -366,6 +365,18 @@ export function ThreadView({
                         onTouchMove={threadImgTap.onTouchMove}
                         onClick={threadImgTap.onClick}
                       />
+                      <button
+                        type="button"
+                        class="rd-media-expand-btn"
+                        aria-label="View photo fullscreen"
+                        title="View photo fullscreen"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenLightbox(activePost.mediaUrls, 0, activePost.title);
+                        }}
+                      >
+                        ⤢
+                      </button>
                     </div>
                   )}
 

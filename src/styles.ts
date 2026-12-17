@@ -530,6 +530,29 @@ export const APP_STYLES = `
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
 }
+.rd-media-expand-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 3;
+}
+.rd-media-expand-btn:active {
+  transform: scale(0.92);
+}
 .rd-post-stats {
   display: flex;
   align-items: center;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { loadScrollBookmarks, saveScrollBookmark } from '../storage';
 import type { DensityMode, FeedSort, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
-import { useTapGuard } from '../utils/touch';
+import { notifyScrollActivity, useDoubleTapGuard } from '../utils/touch';
 import { GalleryCarousel } from './GalleryCarousel';
 import { MediaPlayer } from './MediaPlayer';
 
@@ -116,8 +116,7 @@ export function FeedView({
   const [showSearchBar, setShowSearchBar] = useState(Boolean(searchQuery));
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const tappedImgPostRef = useRef<Post | null>(null);
-  const singleImgTap = useTapGuard((e) => {
-    e.stopPropagation();
+  const singleImgTap = useDoubleTapGuard(() => {
     const p = tappedImgPostRef.current;
     if (p) onOpenLightbox(p.mediaUrls, 0, p.title);
   });
@@ -170,6 +169,7 @@ export function FeedView({
   }, [hasMore, loading, loadingMore, error, posts.length]);
 
   const handleScroll = () => {
+    notifyScrollActivity();
     const el = scrollRef.current;
     if (!el) return;
     if (saveTimerRef.current !== null) {
@@ -466,6 +466,18 @@ export function FeedView({
                           }
                         }}
                       />
+                      <button
+                        type="button"
+                        class="rd-media-expand-btn"
+                        aria-label="View photo fullscreen"
+                        title="View photo fullscreen"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenLightbox(post.mediaUrls, 0, post.title);
+                        }}
+                      >
+                        ⤢
+                      </button>
                       {post.isGif && <span class="rd-media-pill">GIF</span>}
                     </div>
                   )}

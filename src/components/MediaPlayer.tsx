@@ -107,6 +107,27 @@ export function MediaPlayer({
   const hasSources = Boolean(post.videoHlsUrl || post.videoUrl);
   if (!hasSources) return null;
 
+  const handleFullscreen = (e: MouseEvent) => {
+    e.stopPropagation();
+    const el = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    if (!el) return;
+    if (el.paused) {
+      el.muted = effectiveMuted;
+      void el.play().catch(() => {});
+    }
+    if (typeof el.webkitEnterFullscreen === 'function') {
+      try {
+        el.webkitEnterFullscreen();
+        return;
+      } catch {
+        // fall through to standard API
+      }
+    }
+    if (typeof el.requestFullscreen === 'function') {
+      void el.requestFullscreen().catch(() => {});
+    }
+  };
+
   return (
     <div
       class={inThread ? 'rd-thread-video-wrap' : 'rd-card-media'}
@@ -144,6 +165,17 @@ export function MediaPlayer({
         )}
         {post.videoUrl && <source src={post.videoUrl} type="video/mp4" />}
       </video>
+
+      <button
+        type="button"
+        class="rd-media-expand-btn"
+        onClick={handleFullscreen}
+        title="View video fullscreen"
+        aria-label="View video fullscreen"
+      >
+        ⤢
+      </button>
+
       {!showControls && isPaused && !isGif && (
         <span class="rd-media-pill" style="pointer-events: none;">
           ▶ Tap for controls

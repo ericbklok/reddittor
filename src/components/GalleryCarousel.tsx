@@ -1,5 +1,5 @@
 import { useRef, useState } from 'preact/hooks';
-import { useTapGuard } from '../utils/touch';
+import { useDoubleTapGuard } from '../utils/touch';
 
 export interface GalleryCarouselProps {
   images: string[];
@@ -18,8 +18,7 @@ export function GalleryCarousel({
   const [index, setIndex] = useState(0);
   const tappedIndexRef = useRef(0);
 
-  const imgTap = useTapGuard((e) => {
-    e.stopPropagation();
+  const imgDoubleTap = useDoubleTapGuard(() => {
     onOpenLightbox(images, tappedIndexRef.current, title);
   });
 
@@ -56,17 +55,30 @@ export function GalleryCarousel({
               loading={idx <= 1 ? 'eager' : 'lazy'}
               onTouchStart={(e) => {
                 tappedIndexRef.current = idx;
-                imgTap.onTouchStart(e);
+                imgDoubleTap.onTouchStart(e);
               }}
-              onTouchMove={imgTap.onTouchMove}
+              onTouchMove={imgDoubleTap.onTouchMove}
               onClick={(e) => {
                 tappedIndexRef.current = idx;
-                imgTap.onClick(e);
+                imgDoubleTap.onClick(e);
               }}
             />
           </div>
         ))}
       </div>
+
+      <button
+        type="button"
+        class="rd-media-expand-btn"
+        aria-label="View photo fullscreen"
+        title="View photo fullscreen"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenLightbox(images, index, title);
+        }}
+      >
+        ⤢
+      </button>
 
       {images.length > 1 && (
         <>
