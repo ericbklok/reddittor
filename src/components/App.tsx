@@ -11,6 +11,7 @@ import {
 } from '../offlineCache';
 import { downloadFeedForOffline, type OfflineDownloadProgress } from '../offlineDownloader';
 import {
+  clampSplitPaneWidthPct,
   loadPreferences,
   loadReadPostIds,
   loadRecentSubreddits,
@@ -21,6 +22,7 @@ import {
   toggleSavedPost,
 } from '../storage';
 import type { FeedSort, Post, UserPreferences } from '../types';
+import { createBootstrapPost, extractPostFromHref, type RedditPostLinkRef } from '../utils/links';
 import { FeedView } from './FeedView';
 import { JumpBarModal } from './JumpBarModal';
 import { Lightbox } from './Lightbox';
@@ -71,6 +73,10 @@ export function App({ onViewOriginalReddit }: AppProps) {
   const [recentSubreddits, setRecentSubreddits] = useState<string[]>(() => loadRecentSubreddits());
 
   const [selectedFeed, setSelectedFeed] = useState<string>(() => {
+    const postRef = extractPostFromHref(window.location.href);
+    if (postRef && postRef.subreddit) {
+      return postRef.subreddit;
+    }
     const match = window.location.pathname.match(/^\/r\/([A-Za-z0-9_]+)/i);
     if (match && match[1] && match[1].toLowerCase() !== 'popular' && match[1].toLowerCase() !== 'all') {
       return match[1];
@@ -85,8 +91,22 @@ export function App({ onViewOriginalReddit }: AppProps) {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [jumpBarOpen, setJumpBarOpen] = useState(false);
-  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+  const [selectedPost, setSelectedPost] = useState<Post | null>(() => {
+    const postRef = extractPostFromHref(window.location.href);
+    return postRef ? createBootstrapPost(postRef) : null;
+  });
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
+
+  // Resizable iPad split-pane state
+  const mainRef = useRef<HTMLElement>(null);
+  const [splitWidthPct, setSplitWidthPct] = useState<number>(() => prefs.splitPaneWidthPct);
+  const [isResizingSplit, setIsResizingSplit] = useState(false);
+  const splitWidthRef = useRef<number>(splitWidthPct);
+  splitWidthRef.current = splitWidthPct;
+
+  useEffect(() => {
+    setSplitWidthPct(prefs.splitPaneWidthPct);
+  }, [prefs.splitPaneWidthPct]);
 
   const [feedCache, setFeedCache] = useState<Record<string, CachedFeed>>({});
   const [loading, setLoading] = useState(false);
@@ -113,11 +133,20 @@ export function App({ onViewOriginalReddit }: AppProps) {
     void refreshOfflineState();
     const onOnline = () => setIsBrowserOffline(false);
     const onOffline = () => setIsBrowserOffline(true);
+    const onPopState = () => {
+      const postRef = extractPostFromHref(window.location.href);
+      if (postRef) {
+        if (postRef.subreddit) setSelectedFeed(postRef.subreddit);
+        setSelectedPost(createBootstrapPost(postRef));
+      }
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    window.addEventListener('popstate', onPopState);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      window.removeEventListener('popstate', onPopState);
     };
   }, []);
 
@@ -417,12 +446,56 @@ export function App({ onViewOriginalReddit }: AppProps) {
     setReadPostIds((prev) => markPostRead(post.id, prev));
   };
 
+  const handleOpenPostLink = (ref: RedditPostLinkRef) => {
+    const bootstrap = createBootstrapPost(ref);
+    setSelectedPost(bootstrap);
+    setReadPostIds((prev) => markPostRead(bootstrap.id, prev));
+  };
+
   const handleToggleSavePost = (post: Post) => {
     setSavedPosts((prev) => toggleSavedPost(post, prev));
   };
 
   const handleToggleMuteAll = () => {
     handleUpdatePrefs({ ...prefs, muteAll: !prefs.muteAll });
+  };
+
+  const handleResizerPointerDown = (e: PointerEvent) => {
+    const target = e.currentTarget as HTMLElement | null;
+    if (!target || !mainRef.current) return;
+    e.preventDefault();
+    try {
+      target.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture unsupported
+    }
+    setIsResizingSplit(true);
+  };
+
+  const handleResizerPointerMove = (e: PointerEvent) => {
+    if (!isResizingSplit || !mainRef.current) return;
+    const rect = mainRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const rawPct = ((e.clientX - rect.left) / rect.width) * 100;
+    const clamped = clampSplitPaneWidthPct(rawPct);
+    setSplitWidthPct(clamped);
+  };
+
+  const handleResizerPointerUp = (e: PointerEvent) => {
+    if (!isResizingSplit) return;
+    const target = e.currentTarget as HTMLElement | null;
+    try {
+      target?.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    setIsResizingSplit(false);
+    handleUpdatePrefs({ ...prefs, splitPaneWidthPct: splitWidthRef.current });
+  };
+
+  const handleResizerDoubleClick = () => {
+    setSplitWidthPct(46);
+    handleUpdatePrefs({ ...prefs, splitPaneWidthPct: 46 });
   };
 
   const resolvedTheme = resolveTheme(prefs.theme);
@@ -462,7 +535,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
     <div
       class={`rd-app${selectedPost ? ' has-thread' : ''}`}
       data-theme={resolvedTheme}
-      style={`--card-img-max-h: ${prefs.imageMaxHeight}px;`}
+      style={`--card-img-max-h: ${prefs.imageMaxHeight}px; --feed-pane-width: ${splitWidthPct}%;`}
     >
       <SubredditSidebar
         isOpen={sidebarOpen}
@@ -483,7 +556,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
         onViewOriginalReddit={onViewOriginalReddit}
       />
 
-      <main class={`rd-main${selectedPost ? ' has-thread' : ''}`}>
+      <main ref={mainRef} class={`rd-main${selectedPost ? ' has-thread' : ''}`}>
         <FeedView
           feedKey={feedKey}
           title={feedTitle}
@@ -532,6 +605,21 @@ export function App({ onViewOriginalReddit }: AppProps) {
           onLoadMore={() => void handleLoadMore()}
         />
 
+        {selectedPost && (
+          <div
+            class={`rd-split-resizer${isResizingSplit ? ' dragging' : ''}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Drag to resize feed and comments columns (double-tap to reset)"
+            title="Drag to resize columns (double-click to reset)"
+            onPointerDown={handleResizerPointerDown}
+            onPointerMove={handleResizerPointerMove}
+            onPointerUp={handleResizerPointerUp}
+            onPointerCancel={handleResizerPointerUp}
+            onDblClick={handleResizerDoubleClick}
+          />
+        )}
+
         <ThreadView
           post={selectedPost}
           hideAutoMod={prefs.hideAutoMod}
@@ -543,6 +631,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
           onToggleMuteAll={handleToggleMuteAll}
           onToggleSavePost={handleToggleSavePost}
           onNavigateSubreddit={(sub) => navigateToFeed(sub)}
+          onOpenPostLink={handleOpenPostLink}
           onOpenLightbox={(images, index, title) => setLightbox({ images, index, title })}
           onCacheUpdated={() => void refreshOfflineState()}
           onClose={() => setSelectedPost(null)}

@@ -10,7 +10,7 @@ import { fetchMoreComments, fetchThread } from '../fetcher';
 import { getThreadFromCache, saveThreadToCache } from '../offlineCache';
 import type { CommentNode, CommentSort, MoreCommentsStub, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
-import { extractSubredditFromHref } from '../utils/links';
+import { extractPostFromHref, extractSubredditFromHref, type RedditPostLinkRef } from '../utils/links';
 import { notifyScrollActivity, useDoubleTapGuard } from '../utils/touch';
 import { CommentItem } from './CommentItem';
 import { GalleryCarousel } from './GalleryCarousel';
@@ -28,6 +28,7 @@ export interface ThreadViewProps {
   onToggleMuteAll: () => void;
   onToggleSavePost: (post: Post) => void;
   onNavigateSubreddit: (subreddit: string) => void;
+  onOpenPostLink: (ref: RedditPostLinkRef) => void;
   onOpenLightbox: (images: string[], index: number, title: string) => void;
   onCacheUpdated: () => void;
   onClose: () => void;
@@ -52,6 +53,7 @@ export function ThreadView({
   onToggleMuteAll,
   onToggleSavePost,
   onNavigateSubreddit,
+  onOpenPostLink,
   onOpenLightbox,
   onCacheUpdated,
   onClose,
@@ -287,12 +289,20 @@ export function ThreadView({
     }
   });
 
-  // Intercept clicks on any r/subreddit link inside post body or comments
+  // Intercept clicks on any r/subreddit or Reddit post link inside post body or comments
   const handleContentLinkClick = (e: MouseEvent) => {
     const target = e.target as HTMLElement | null;
     const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
     if (!anchor) return;
-    const sub = extractSubredditFromHref(anchor.getAttribute('href'));
+    const href = anchor.getAttribute('href');
+    const postRef = extractPostFromHref(href);
+    if (postRef) {
+      e.preventDefault();
+      e.stopPropagation();
+      onOpenPostLink(postRef);
+      return;
+    }
+    const sub = extractSubredditFromHref(href);
     if (sub) {
       e.preventDefault();
       e.stopPropagation();

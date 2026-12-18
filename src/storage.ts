@@ -21,6 +21,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   hideNsfw: false,
   offlineMode: false,
   offlineCacheMaxMB: 100,
+  splitPaneWidthPct: 46,
 };
 
 function clampImageHeight(val: unknown): number {
@@ -31,6 +32,11 @@ function clampImageHeight(val: unknown): number {
 export function clampOfflineCacheMaxMB(val: unknown): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return DEFAULT_PREFS.offlineCacheMaxMB;
   return Math.max(20, Math.min(500, Math.round(val / 10) * 10));
+}
+
+export function clampSplitPaneWidthPct(val: unknown): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return DEFAULT_PREFS.splitPaneWidthPct;
+  return Math.max(28, Math.min(70, Math.round(val)));
 }
 
 function safeGetItem(key: string): string | null {
@@ -85,6 +91,7 @@ export function loadPreferences(): UserPreferences {
       hideNsfw: Boolean(parsed.hideNsfw),
       offlineMode: Boolean(parsed.offlineMode),
       offlineCacheMaxMB: clampOfflineCacheMaxMB(parsed.offlineCacheMaxMB),
+      splitPaneWidthPct: clampSplitPaneWidthPct(parsed.splitPaneWidthPct),
     };
   } catch {
     return { ...DEFAULT_PREFS, followedSubreddits: [...DEFAULT_PREFS.followedSubreddits] };
@@ -173,6 +180,7 @@ export function importSettingsJson(jsonText: string): UserPreferences | null {
       hideNsfw: Boolean(source.hideNsfw),
       offlineMode: Boolean(source.offlineMode),
       offlineCacheMaxMB: clampOfflineCacheMaxMB(source.offlineCacheMaxMB),
+      splitPaneWidthPct: clampSplitPaneWidthPct(source.splitPaneWidthPct),
     };
   } catch {
     return null;

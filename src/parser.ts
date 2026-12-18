@@ -40,6 +40,53 @@ function normalizePostType(raw: string | null, contentHref?: string, mediaUrls?:
   return 'unknown';
 }
 
+function isNonContentImageUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  return (
+    lower.startsWith('data:') ||
+    lower.includes('communityicon') ||
+    lower.includes('styles.redditmedia.com') ||
+    lower.includes('emoji.redditmedia.com') ||
+    lower.includes('redditstatic.com') ||
+    lower.includes('award_images') ||
+    lower.includes('snoovatar') ||
+    lower.includes('favicon') ||
+    lower.includes('/avatar') ||
+    lower.includes('blur=')
+  );
+}
+
+function pickHighestResFromSrcset(srcset?: string | null): string | null {
+  if (!srcset) return null;
+  let bestUrl: string | null = null;
+  let bestScore = -1;
+  for (const part of srcset.split(',')) {
+    const tokens = part.trim().split(/\s+/);
+    const url = tokens[0]?.replace(/&amp;/g, '&').trim();
+    if (!url || isNonContentImageUrl(url)) continue;
+    const desc = tokens[1] ?? '';
+    let score = 0;
+    const wMatch = desc.match(/^(\d+)w$/i);
+    const xMatch = desc.match(/^(\d+(?:\.\d+)?)x$/i);
+    if (wMatch) score = Number(wMatch[1]);
+    else if (xMatch) score = Number(xMatch[1]) * 1000;
+    if (score >= bestScore) {
+      bestScore = score;
+      bestUrl = url;
+    }
+  }
+  return bestUrl;
+}
+
+function mediaAssetKey(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.hostname}${parsed.pathname}`;
+  } catch {
+    return url.split('?')[0] ?? url;
+  }
+}
+
 function extractPostMedia(postEl: Element): {
   mediaUrls: string[];
   thumbnailUrl?: string;
@@ -49,33 +96,48 @@ function extractPostMedia(postEl: Element): {
   isGif?: boolean;
 } {
   const urls: string[] = [];
-  const seen = new Set<string>();
+  const seenKeys = new Set<string>();
 
   const addUrl = (raw?: string | null) => {
     if (!raw) return;
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed.startsWith('data:') || trimmed.includes('communityIcon') || trimmed.includes('avatar')) {
-      return;
-    }
-    if (!seen.has(trimmed)) {
-      seen.add(trimmed);
+    const trimmed = raw.replace(/&amp;/g, '&').trim();
+    if (!trimmed || isNonContentImageUrl(trimmed)) return;
+    const key = mediaAssetKey(trimmed);
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
       urls.push(trimmed);
     }
   };
 
-  // Gallery or post media container images
-  const mediaContainer = postEl.querySelector('[slot="post-media-container"]') ?? postEl;
-  const imgs = mediaContainer.querySelectorAll('img');
-  for (const img of Array.from(imgs)) {
-    const src = img.getAttribute('src') || img.getAttribute('data-lazy-src');
-    if (src && (src.includes('redd.it') || src.includes('redditmedia.com') || img.closest('gallery-carousel, [slot="post-media-container"]'))) {
-      addUrl(src);
+  // Only inspect dedicated media containers (never avatars/icons/flairs in the post header)
+  const mediaContainer = postEl.querySelector('gallery-carousel, [slot="post-media-container"]');
+  if (mediaContainer) {
+    const imgs = mediaContainer.querySelectorAll('img');
+    for (const img of Array.from(imgs)) {
+      const cls = (img.getAttribute('class') || '').toLowerCase();
+      const alt = (img.getAttribute('alt') || '').toLowerCase();
+      // Skip Shreddit's blurred backdrop duplicate images and icon/avatar images
+      if (cls.includes('blur') || cls.includes('bg-blur') || alt.includes('avatar') || alt.includes('icon')) {
+        continue;
+      }
+      const wAttr = parseOptionalInt(img.getAttribute('width'));
+      const hAttr = parseOptionalInt(img.getAttribute('height'));
+      if (wAttr !== null && hAttr !== null && wAttr > 0 && hAttr > 0 && wAttr < 200 && hAttr < 200) {
+        continue;
+      }
+      const bestSrc =
+        pickHighestResFromSrcset(img.getAttribute('srcset') || img.getAttribute('data-lazy-srcset')) ||
+        img.getAttribute('src') ||
+        img.getAttribute('data-lazy-src');
+      if (bestSrc) {
+        addUrl(bestSrc);
+      }
     }
   }
 
   // Fallback: content-href pointing directly to an image
   const contentHref = postEl.getAttribute('content-href');
-  if (contentHref && /\.(png|jpe?g|gif|webp)(\?|$)/i.test(contentHref)) {
+  if (urls.length === 0 && contentHref && /\.(png|jpe?g|gif|webp)(\?|$)/i.test(contentHref)) {
     addUrl(contentHref);
   }
 
@@ -92,7 +154,9 @@ function extractPostMedia(postEl: Element): {
 
   // Thumbnail fallback
   const thumbImg = postEl.querySelector('[slot="thumbnail"] img');
-  const thumbnailUrl = thumbImg?.getAttribute('src') || urls[0] || videoPosterUrl;
+  const rawThumb = thumbImg?.getAttribute('src');
+  const validThumb = rawThumb && !isNonContentImageUrl(rawThumb) ? rawThumb : undefined;
+  const thumbnailUrl = urls[0] || videoPosterUrl || validThumb;
 
   return { mediaUrls: urls, thumbnailUrl, videoUrl, videoHlsUrl, videoPosterUrl, isGif };
 }

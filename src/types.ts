@@ -101,4 +101,5 @@ export interface UserPreferences {
   hideNsfw: boolean;
   offlineMode: boolean;
   offlineCacheMaxMB: number;
+  splitPaneWidthPct: number;
 }

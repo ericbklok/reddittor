@@ -154,7 +154,7 @@ export function SubredditSidebar({
               style="font-size: 11px; color: var(--op-text); text-decoration: none;"
               title="Open cache-busted update page"
             >
-              v0.7.7 ↻
+              v0.8.0 ↻
             </a>
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">

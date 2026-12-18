@@ -42,10 +42,45 @@ function isLikelyIconUrl(url: string): boolean {
   return (
     lower.includes('communityicon') ||
     lower.includes('styles.redditmedia.com') ||
+    lower.includes('emoji.redditmedia.com') ||
     lower.includes('redditstatic.com') ||
+    lower.includes('award_images') ||
+    lower.includes('snoovatar') ||
     lower.includes('favicon') ||
-    lower.includes('/avatar')
+    lower.includes('/avatar') ||
+    lower.includes('blur=')
   );
+}
+
+interface MediaMetaEntry {
+  status?: string;
+  e?: string;
+  s?: { u?: string; gif?: string; mp4?: string; x?: number; y?: number };
+  p?: Array<{ u?: string; x?: number; y?: number }>;
+}
+
+function pickBestGalleryImageUrl(meta?: MediaMetaEntry): string | undefined {
+  if (!meta || meta.status === 'failed') return undefined;
+  const sx = meta.s?.x ?? 0;
+  const sy = meta.s?.y ?? 0;
+  // Reject tiny icons/stickers/emojis
+  if (sx > 0 && sy > 0 && sx < 200 && sy < 200) return undefined;
+
+  const sourceUrl = cleanMediaUrl(meta.s?.u || meta.s?.gif);
+  if (sourceUrl && !isLikelyIconUrl(sourceUrl)) {
+    return sourceUrl;
+  }
+
+  // Fallback to highest-resolution preview entry
+  if (Array.isArray(meta.p) && meta.p.length > 0) {
+    const sorted = [...meta.p].sort((a, b) => (b.x ?? 0) * (b.y ?? 0) - (a.x ?? 0) * (a.y ?? 0));
+    const best = sorted[0];
+    if (best && (!best.x || best.x >= 200 || (best.y ?? 0) >= 200)) {
+      const bestUrl = cleanMediaUrl(best.u);
+      if (bestUrl && !isLikelyIconUrl(bestUrl)) return bestUrl;
+    }
+  }
+  return undefined;
 }
 
 function extractMediaFromJsonPost(raw: Record<string, unknown>): {
@@ -75,14 +110,13 @@ function extractMediaFromJsonPost(raw: Record<string, unknown>): {
     mediaUrls.push(clean);
   };
 
-  // Gallery posts
+  // Gallery posts (preserve exact gallery_data order, full-res source URLs, skip icons/failed)
   const galleryData = d.gallery_data as { items?: Array<{ media_id?: string }> } | undefined;
-  const mediaMeta = d.media_metadata as Record<string, { s?: { u?: string; gif?: string; mp4?: string } }> | undefined;
+  const mediaMeta = d.media_metadata as Record<string, MediaMetaEntry> | undefined;
   if (galleryData?.items && mediaMeta) {
     for (const item of galleryData.items) {
       if (!item.media_id) continue;
-      const meta = mediaMeta[item.media_id];
-      addUrl(meta?.s?.u || meta?.s?.gif);
+      addUrl(pickBestGalleryImageUrl(mediaMeta[item.media_id]));
     }
   }
 

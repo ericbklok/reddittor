@@ -295,7 +295,12 @@ export async function fetchThread(
   const jsonRes = await fetchJsonSafe(buildJsonThreadUrl(post, sort), signal);
   if (jsonRes.ok && jsonRes.data) {
     const parsedJson = parseJsonThreadResponse(jsonRes.data, post);
-    if (parsedJson && (parsedJson.comments.length > 0 || (post.commentCount ?? 1) === 0)) {
+    if (
+      parsedJson &&
+      (parsedJson.comments.length > 0 ||
+        (parsedJson.post?.commentCount ?? post.commentCount ?? 1) === 0 ||
+        Boolean(parsedJson.post && post.title === 'Loading post…'))
+    ) {
       return parsedJson;
     }
   }

@@ -19,26 +19,39 @@ export function GalleryCarousel({
 }: GalleryCarouselProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
+  const [rejectedUrls, setRejectedUrls] = useState<Set<string>>(() => new Set());
   const tappedIndexRef = useRef(0);
 
+  const visibleImages = images.filter((u) => !rejectedUrls.has(u));
+
   const imgDoubleTap = useDoubleTapGuard(() => {
-    onOpenLightbox(images, tappedIndexRef.current, title);
+    onOpenLightbox(visibleImages, Math.min(tappedIndexRef.current, Math.max(0, visibleImages.length - 1)), title);
   });
 
-  if (images.length === 0) return null;
+  if (visibleImages.length === 0) return null;
+  const safeIndex = Math.max(0, Math.min(visibleImages.length - 1, index));
+
+  const rejectImage = (url: string) => {
+    setRejectedUrls((prev) => {
+      if (prev.has(url)) return prev;
+      const next = new Set(prev);
+      next.add(url);
+      return next;
+    });
+  };
 
   const handleScroll = () => {
     const el = trackRef.current;
     if (!el || el.clientWidth === 0) return;
     const nextIdx = Math.round(el.scrollLeft / el.clientWidth);
-    const clamped = Math.max(0, Math.min(images.length - 1, nextIdx));
+    const clamped = Math.max(0, Math.min(visibleImages.length - 1, nextIdx));
     if (clamped !== index) setIndex(clamped);
   };
 
   const scrollToIndex = (targetIdx: number) => {
     const el = trackRef.current;
     if (!el) return;
-    const clamped = Math.max(0, Math.min(images.length - 1, targetIdx));
+    const clamped = Math.max(0, Math.min(visibleImages.length - 1, targetIdx));
     setIndex(clamped);
     el.scrollTo({ left: clamped * el.clientWidth, behavior: 'smooth' });
   };
@@ -49,14 +62,21 @@ export function GalleryCarousel({
       onClick={(e) => e.stopPropagation()}
     >
       <div class="rd-carousel-track" ref={trackRef} onScroll={handleScroll}>
-        {images.map((url, idx) => (
+        {visibleImages.map((url, idx) => (
           <div key={`${url}-${idx}`} class="rd-carousel-slide">
             <OfflineImg
-              class={inThread ? 'rd-thread-carousel-img' : 'rd-card-img'}
+              class="rd-carousel-img"
               src={url}
               preferOffline={offlineMode}
               alt=""
               loading={idx <= 1 ? 'eager' : 'lazy'}
+              onLoad={(e) => {
+                const img = e.currentTarget as HTMLImageElement;
+                if (img.naturalWidth > 0 && img.naturalHeight > 0 && img.naturalWidth < 200 && img.naturalHeight < 200) {
+                  rejectImage(url);
+                }
+              }}
+              onError={() => rejectImage(url)}
               onTouchStart={(e) => {
                 tappedIndexRef.current = idx;
                 imgDoubleTap.onTouchStart(e);
@@ -78,50 +98,50 @@ export function GalleryCarousel({
         title="View photo fullscreen"
         onClick={(e) => {
           e.stopPropagation();
-          onOpenLightbox(images, index, title);
+          onOpenLightbox(visibleImages, safeIndex, title);
         }}
       >
         ⤢
       </button>
 
-      {images.length > 1 && (
+      {visibleImages.length > 1 && (
         <>
           <span class="rd-media-pill" style="pointer-events: none;">
-            {index + 1} / {images.length}
+            {safeIndex + 1} / {visibleImages.length}
           </span>
 
-          {index > 0 && (
+          {safeIndex > 0 && (
             <button
               type="button"
               class="rd-carousel-nav prev"
               aria-label="Previous photo"
               onClick={(e) => {
                 e.stopPropagation();
-                scrollToIndex(index - 1);
+                scrollToIndex(safeIndex - 1);
               }}
             >
               ‹
             </button>
           )}
 
-          {index < images.length - 1 && (
+          {safeIndex < visibleImages.length - 1 && (
             <button
               type="button"
               class="rd-carousel-nav next"
               aria-label="Next photo"
               onClick={(e) => {
                 e.stopPropagation();
-                scrollToIndex(index + 1);
+                scrollToIndex(safeIndex + 1);
               }}
             >
               ›
             </button>
           )}
 
-          {images.length <= 10 && (
+          {visibleImages.length <= 10 && (
             <div class="rd-carousel-dots" aria-hidden="true">
-              {images.map((_, dotIdx) => (
-                <span key={dotIdx} class={`rd-carousel-dot${dotIdx === index ? ' active' : ''}`} />
+              {visibleImages.map((_, dotIdx) => (
+                <span key={dotIdx} class={`rd-carousel-dot${dotIdx === safeIndex ? ' active' : ''}`} />
               ))}
             </div>
           )}

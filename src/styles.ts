@@ -187,6 +187,10 @@ export const APP_STYLES = `
   display: none;
 }
 
+.rd-split-resizer {
+  display: none;
+}
+
 /* iPad / wide viewport (>= 840px) when a thread IS open: independent 2-column split */
 @media (min-width: 840px) {
   .rd-app.has-thread {
@@ -200,12 +204,40 @@ export const APP_STYLES = `
     overflow: hidden;
   }
   .rd-app.has-thread .rd-feed-pane {
-    flex: 0 0 46%;
-    min-width: 360px;
-    max-width: 560px;
+    flex: 0 0 var(--feed-pane-width, 46%);
+    min-width: 280px;
+    max-width: 72%;
     border-right: 1px solid var(--border);
     height: 100%;
     overflow: hidden;
+  }
+  .rd-app.has-thread .rd-split-resizer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 14px;
+    width: 14px;
+    margin: 0 -7px;
+    z-index: 25;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    position: relative;
+  }
+  .rd-app.has-thread .rd-split-resizer::after {
+    content: '';
+    width: 4px;
+    height: 44px;
+    border-radius: 999px;
+    background: var(--border);
+    transition: background 0.14s ease, height 0.14s ease, width 0.14s ease;
+  }
+  .rd-app.has-thread .rd-split-resizer:hover::after,
+  .rd-app.has-thread .rd-split-resizer.dragging::after {
+    background: var(--accent);
+    width: 5px;
+    height: 64px;
   }
   .rd-app.has-thread .rd-feed-sticky-top {
     position: sticky;
@@ -616,7 +648,9 @@ export const APP_STYLES = `
   touch-action: pan-y;
 }
 .rd-card-img {
-  width: 100%;
+  width: auto;
+  height: auto;
+  max-width: 100%;
   max-height: var(--card-img-max-h, 420px);
   object-fit: contain;
   display: block;
@@ -1189,16 +1223,23 @@ export const APP_STYLES = `
 .rd-carousel-slide {
   flex: 0 0 100%;
   width: 100%;
+  height: var(--card-img-max-h, 420px);
   scroll-snap-align: start;
   scroll-snap-stop: always;
   display: flex;
   align-items: center;
   justify-content: center;
   background: #08090c;
+  overflow: hidden;
 }
-.rd-thread-carousel-img {
-  width: 100%;
-  max-height: 70vh;
+.rd-carousel.in-thread .rd-carousel-slide {
+  height: min(65vh, 640px);
+}
+.rd-carousel-img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
   display: block;
   cursor: zoom-in;
