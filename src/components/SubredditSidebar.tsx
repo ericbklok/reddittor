@@ -154,7 +154,7 @@ export function SubredditSidebar({
               style="font-size: 11px; color: var(--op-text); text-decoration: none;"
               title="Open cache-busted update page"
             >
-              v0.8.0 ↻
+              v0.9.0 ↻
             </a>
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
@@ -364,10 +364,15 @@ export function SubredditSidebar({
                 onUpdatePrefs({ ...prefs, theme: (e.target as HTMLSelectElement).value as ThemeMode })
               }
             >
-              <option value="auto">Auto</option>
-              <option value="dark">Dark</option>
-              <option value="amoled">AMOLED</option>
-              <option value="light">Light</option>
+              <option value="auto">Auto (System)</option>
+              <option value="dark">Midnight Dark</option>
+              <option value="light">Crisp Light</option>
+              <option value="amoled">AMOLED Black</option>
+              <option value="polished3d">✨ Polished 3D Tiles</option>
+              <option value="cartoon">🎨 Cartoony Comic</option>
+              <option value="synthwave">🌆 Neon Synthwave</option>
+              <option value="paper">📖 Warm Paper</option>
+              <option value="ocean3d">🌊 Frosted Ocean 3D</option>
             </select>
           </div>
           <div class="rd-row">

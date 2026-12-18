@@ -347,11 +347,27 @@ function parseJsonCommentListing(
     const isDeleted =
       author === '[deleted]' || rawBodyText === '[deleted]' || rawBodyText === '[removed]';
     const rawHtml = asString(d.body_html);
-    const bodyHtml = rawHtml
+    let bodyHtml = rawHtml
       ? sanitizeRedditHtml(rawHtml)
       : rawBodyText
       ? `<p>${rawBodyText.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`
       : '<p><em>[deleted]</em></p>';
+
+    // Attach inline comment images/GIFs from Reddit's comment media_metadata
+    const commentMediaMeta = d.media_metadata as Record<string, MediaMetaEntry> | undefined;
+    if (commentMediaMeta && typeof commentMediaMeta === 'object') {
+      const extraImgs: string[] = [];
+      for (const entry of Object.values(commentMediaMeta)) {
+        const imgUrl = pickBestGalleryImageUrl(entry);
+        if (imgUrl && !bodyHtml.includes(imgUrl)) {
+          const safeAttr = imgUrl.replace(/"/g, '&quot;');
+          extraImgs.push(`<img class="rd-inline-img" src="${safeAttr}" loading="lazy" alt="Comment image" />`);
+        }
+      }
+      if (extraImgs.length > 0) {
+        bodyHtml = `${bodyHtml}<div class="rd-inline-img-list">${extraImgs.join('')}</div>`;
+      }
+    }
 
     const createdUtc = asNumber(d.created_utc);
     const createdTimestamp = createdUtc ? new Date(createdUtc * 1000).toISOString() : undefined;

@@ -289,9 +289,16 @@ export function ThreadView({
     }
   });
 
-  // Intercept clicks on any r/subreddit or Reddit post link inside post body or comments
+  // Intercept clicks on inline comment images, r/subreddit links, or Reddit post links
   const handleContentLinkClick = (e: MouseEvent) => {
     const target = e.target as HTMLElement | null;
+    const inlineImg = target?.closest('img.rd-inline-img') as HTMLImageElement | null;
+    if (inlineImg && inlineImg.src) {
+      e.preventDefault();
+      e.stopPropagation();
+      onOpenLightbox([inlineImg.src], 0, activePost?.title || 'Image');
+      return;
+    }
     const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
     if (!anchor) return;
     const href = anchor.getAttribute('href');

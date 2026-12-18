@@ -11,7 +11,16 @@ export type FeedSort =
 
 export type CommentSort = 'best' | 'top' | 'new' | 'qa' | 'controversial';
 
-export type ThemeMode = 'auto' | 'dark' | 'light' | 'amoled';
+export type ThemeMode =
+  | 'auto'
+  | 'dark'
+  | 'light'
+  | 'amoled'
+  | 'polished3d'
+  | 'cartoon'
+  | 'synthwave'
+  | 'paper'
+  | 'ocean3d';
 
 export type DensityMode = 'comfortable' | 'compact';
 

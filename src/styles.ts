@@ -72,6 +72,216 @@ export const APP_STYLES = `
   --border: #1f232c;
 }
 
+/* Polished 3D Tiles theme: elevated glossy beveled cards with clear visual separation */
+.rd-app[data-theme="polished3d"] {
+  --bg: #0a0d14;
+  --bg-elevated: #141925;
+  --bg-card: #1c2231;
+  --bg-hover: #252d40;
+  --border: rgba(255, 255, 255, 0.11);
+  --text: #f3f6fc;
+  --text-muted: #9aa7bd;
+  --text-dim: #66758f;
+  --accent: #ff6b3d;
+  --accent-soft: rgba(255, 107, 61, 0.18);
+}
+.rd-app[data-theme="polished3d"] .rd-post-card {
+  margin: 12px 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: linear-gradient(180deg, #242b3c 0%, #171c28 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 10px 24px rgba(0, 0, 0, 0.5),
+    0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.rd-app[data-theme="polished3d"] .rd-post-card:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 4px 12px rgba(0, 0, 0, 0.45);
+}
+.rd-app[data-theme="polished3d"] .rd-post-card.selected {
+  border-color: var(--accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 0 0 1px var(--accent),
+    0 12px 28px rgba(0, 0, 0, 0.55);
+}
+.rd-app[data-theme="polished3d"] .rd-comment-card {
+  border-radius: 12px;
+  background: linear-gradient(180deg, #202636 0%, #161b27 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 4px 12px rgba(0, 0, 0, 0.32);
+  margin-bottom: 6px;
+}
+.rd-app[data-theme="polished3d"] .rd-btn {
+  background: linear-gradient(180deg, #2a3246 0%, #1d2332 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.rd-app[data-theme="polished3d"] .rd-btn.primary {
+  background: linear-gradient(180deg, #ff7a4d 0%, #e64d1f 100%);
+}
+.rd-app[data-theme="polished3d"] .rd-btn.ghost {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Cartoony / Comic Book theme: bold ink outlines & pop-art shadows */
+.rd-app[data-theme="cartoon"] {
+  --bg: #fff5d6;
+  --bg-elevated: #ffe699;
+  --bg-card: #ffffff;
+  --bg-hover: #fff1c2;
+  --border: #18181b;
+  --text: #18181b;
+  --text-muted: #3f3f46;
+  --text-dim: #71717a;
+  --accent: #ff4757;
+  --accent-soft: #ffe0e3;
+  --op-bg: #dbeafe;
+  --op-text: #1d4ed8;
+  --op-border: #18181b;
+  font-family: ui-rounded, "SF Pro Rounded", "Marker Felt", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.rd-app[data-theme="cartoon"] .rd-header {
+  border-bottom: 2.5px solid #18181b;
+}
+.rd-app[data-theme="cartoon"] .rd-sort-bar {
+  border-bottom: 2.5px solid #18181b;
+  background: #fffbeb;
+}
+.rd-app[data-theme="cartoon"] .rd-post-card {
+  margin: 14px 10px;
+  border-radius: 18px;
+  border: 2.5px solid #18181b;
+  background: #ffffff;
+  box-shadow: 4px 4px 0 #18181b;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+.rd-app[data-theme="cartoon"] .rd-post-card:active {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 #18181b;
+}
+.rd-app[data-theme="cartoon"] .rd-post-card.selected {
+  background: #fff9db;
+  box-shadow: 4px 4px 0 #ff4757;
+  border-color: #18181b;
+}
+.rd-app[data-theme="cartoon"] .rd-post-title {
+  font-weight: 800;
+}
+.rd-app[data-theme="cartoon"] .rd-btn,
+.rd-app[data-theme="cartoon"] .rd-pill,
+.rd-app[data-theme="cartoon"] .rd-sub-pill {
+  border: 2px solid #18181b;
+  box-shadow: 2px 2px 0 #18181b;
+}
+.rd-app[data-theme="cartoon"] .rd-btn.ghost {
+  border-color: transparent;
+  box-shadow: none;
+}
+.rd-app[data-theme="cartoon"] .rd-comment-card {
+  border: 2px solid #18181b;
+  border-radius: 14px;
+  background: #fffef9;
+  box-shadow: 3px 3px 0 #18181b;
+  margin-bottom: 8px;
+}
+
+/* Neon Synthwave theme: retro-futuristic violet & glowing magenta/cyan */
+.rd-app[data-theme="synthwave"] {
+  --bg: #0d071c;
+  --bg-elevated: #170d2e;
+  --bg-card: #1d113a;
+  --bg-hover: #28184f;
+  --border: rgba(255, 46, 151, 0.34);
+  --text: #f7ebff;
+  --text-muted: #c2a9e3;
+  --text-dim: #8468ad;
+  --accent: #ff2e97;
+  --accent-soft: rgba(255, 46, 151, 0.2);
+  --op-bg: rgba(0, 229, 255, 0.16);
+  --op-text: #00e5ff;
+  --op-border: #00e5ff;
+}
+.rd-app[data-theme="synthwave"] .rd-post-card {
+  margin: 12px 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 46, 151, 0.32);
+  background: linear-gradient(180deg, #1f123d 0%, #140b2b 100%);
+  box-shadow: 0 6px 20px rgba(139, 92, 246, 0.22), inset 0 1px 0 rgba(0, 229, 255, 0.2);
+}
+.rd-app[data-theme="synthwave"] .rd-comment-card {
+  border-radius: 12px;
+  background: #170d2e;
+  border: 1px solid rgba(0, 229, 255, 0.2);
+  margin-bottom: 6px;
+}
+
+/* Warm Paper / Editorial theme: sepia book-paper comfort with serif headlines */
+.rd-app[data-theme="paper"] {
+  --bg: #efe7d6;
+  --bg-elevated: #f8f2e4;
+  --bg-card: #fbf8f0;
+  --bg-hover: #f0e6d2;
+  --border: #d9ccb4;
+  --text: #2a2118;
+  --text-muted: #5c4e3e;
+  --text-dim: #8c7b66;
+  --accent: #c25934;
+  --accent-soft: rgba(194, 89, 52, 0.14);
+  --op-bg: rgba(45, 106, 79, 0.13);
+  --op-text: #2d6a4f;
+  --op-border: #2d6a4f;
+}
+.rd-app[data-theme="paper"] .rd-post-card {
+  margin: 10px 10px;
+  border-radius: 10px;
+  border: 1px solid #d9ccb4;
+  background: #fbf8f0;
+  box-shadow: 0 2px 8px rgba(60, 42, 20, 0.08);
+}
+.rd-app[data-theme="paper"] .rd-post-title,
+.rd-app[data-theme="paper"] .rd-thread-title {
+  font-family: "New York", Georgia, "Times New Roman", serif;
+  letter-spacing: -0.01em;
+}
+
+/* Frosted Ocean 3D theme: deep sea canvas with luminous aqua-rimmed 3D tiles */
+.rd-app[data-theme="ocean3d"] {
+  --bg: #061523;
+  --bg-elevated: #0b2033;
+  --bg-card: #102a42;
+  --bg-hover: #163754;
+  --border: rgba(56, 189, 248, 0.22);
+  --text: #ebf7ff;
+  --text-muted: #93bed9;
+  --text-dim: #5d88a6;
+  --accent: #38bdf8;
+  --accent-soft: rgba(56, 189, 248, 0.18);
+  --op-bg: rgba(45, 212, 191, 0.18);
+  --op-text: #2dd4bf;
+  --op-border: #2dd4bf;
+}
+.rd-app[data-theme="ocean3d"] .rd-post-card {
+  margin: 12px 10px;
+  border-radius: 18px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  background: linear-gradient(180deg, #13314a 0%, #0b1f31 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(125, 211, 252, 0.22),
+    0 10px 24px rgba(2, 10, 20, 0.55);
+}
+.rd-app[data-theme="ocean3d"] .rd-comment-card {
+  border-radius: 12px;
+  background: linear-gradient(180deg, #112c43 0%, #0b1e30 100%);
+  border: 1px solid rgba(56, 189, 248, 0.15);
+  margin-bottom: 6px;
+}
+
 /* Collapsible subreddit drawer on both iPhone and iPad */
 .rd-sidebar {
   position: fixed;
@@ -879,12 +1089,36 @@ export const APP_STYLES = `
   margin: 10px 0;
 }
 .rd-media-img {
+  width: auto;
+  height: auto;
   max-width: 100%;
   max-height: 70vh;
   object-fit: contain;
+  display: block;
   border-radius: 10px;
   background: #000;
   border: 1px solid var(--border);
+}
+.rd-inline-img,
+.rd-comment-body img,
+.rd-thread-body img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  border-radius: 10px;
+  margin: 8px 0;
+  background: #08090c;
+  border: 1px solid var(--border);
+  cursor: zoom-in;
+}
+.rd-inline-img-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
 }
 .rd-link-card {
   display: flex;

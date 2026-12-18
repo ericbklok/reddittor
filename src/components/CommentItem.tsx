@@ -22,9 +22,9 @@ export function CommentItem({
   const depthMod = node.depth % 6;
 
   const handleCardClick = (e: MouseEvent) => {
-    // Allow clicking links inside comments without collapsing the thread
+    // Allow clicking links, buttons, or inline images inside comments without collapsing the thread
     const target = e.target as HTMLElement | null;
-    if (target && target.closest('a, button')) return;
+    if (target && target.closest('a, button, img')) return;
     onToggleCollapse(node.id);
   };
 

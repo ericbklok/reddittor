@@ -5,7 +5,30 @@ import { APP_STYLES } from './styles';
 const HOST_ID = 'reddittor-shadow-host';
 const HIDE_STYLE_ID = 'reddittor-page-hide-style';
 
+function stripRedditAppBanner(): void {
+  document.querySelectorAll('meta[name="apple-itunes-app"]').forEach((el) => el.remove());
+}
+
+// Run immediately at document-start so Safari never renders the top "Open in Reddit App" Smart App Banner
+stripRedditAppBanner();
+if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+  const headObserver = new MutationObserver(() => {
+    stripRedditAppBanner();
+  });
+  headObserver.observe(document.documentElement, { childList: true, subtree: true });
+  const stopObserving = () => {
+    stripRedditAppBanner();
+    headObserver.disconnect();
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', stopObserving, { once: true });
+  } else {
+    window.setTimeout(stopObserving, 1000);
+  }
+}
+
 function ensureEdgeToEdgeViewport(): void {
+  stripRedditAppBanner();
   const head = document.head || document.documentElement;
   if (!head) return;
   const existing = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="viewport"]'));

@@ -59,7 +59,7 @@ const EMPTY_OFFLINE_STATS: OfflineCacheStats = {
   cachedThreadIds: new Set(),
 };
 
-function resolveTheme(mode: UserPreferences['theme']): 'dark' | 'light' | 'amoled' {
+function resolveTheme(mode: UserPreferences['theme']): Exclude<UserPreferences['theme'], 'auto'> {
   if (mode === 'auto') {
     return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   }
@@ -502,21 +502,23 @@ export function App({ onViewOriginalReddit }: AppProps) {
 
   // Sync Safari's status bar / notch / Dynamic Island color with the active theme
   useEffect(() => {
-    const themeColor =
-      resolvedTheme === 'amoled'
-        ? '#000000'
-        : resolvedTheme === 'light'
-        ? '#ffffff'
-        : '#0f1115';
-    const pageBg =
-      resolvedTheme === 'amoled'
-        ? '#000000'
-        : resolvedTheme === 'light'
-        ? '#f4f5f7'
-        : '#0f1115';
+    const palette: Record<
+      Exclude<UserPreferences['theme'], 'auto'>,
+      { themeColor: string; pageBg: string; scheme: 'light' | 'dark' }
+    > = {
+      dark: { themeColor: '#0f1115', pageBg: '#0f1115', scheme: 'dark' },
+      light: { themeColor: '#ffffff', pageBg: '#f4f5f7', scheme: 'light' },
+      amoled: { themeColor: '#000000', pageBg: '#000000', scheme: 'dark' },
+      polished3d: { themeColor: '#0a0d14', pageBg: '#0a0d14', scheme: 'dark' },
+      cartoon: { themeColor: '#ffe699', pageBg: '#fff5d6', scheme: 'light' },
+      synthwave: { themeColor: '#0d071c', pageBg: '#0d071c', scheme: 'dark' },
+      paper: { themeColor: '#f8f2e4', pageBg: '#efe7d6', scheme: 'light' },
+      ocean3d: { themeColor: '#061523', pageBg: '#061523', scheme: 'dark' },
+    };
+    const { themeColor, pageBg, scheme } = palette[resolvedTheme] ?? palette.dark;
 
     document.documentElement.style.backgroundColor = pageBg;
-    document.documentElement.style.colorScheme = resolvedTheme === 'light' ? 'light' : 'dark';
+    document.documentElement.style.colorScheme = scheme;
     if (document.body) {
       document.body.style.backgroundColor = pageBg;
     }

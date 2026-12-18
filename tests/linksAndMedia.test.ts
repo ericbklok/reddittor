@@ -124,4 +124,14 @@ describe('gallery & carousel media filtering', () => {
     expect(clampSplitPaneWidthPct(52.4)).toBe(52);
     expect(clampSplitPaneWidthPct(undefined)).toBe(46);
   });
+
+  it('converts bare Reddit image links in comments into inline <img> tags', async () => {
+    const { sanitizeRedditHtml } = await import('../src/sanitize');
+    const html = sanitizeRedditHtml(
+      '<p>Look at this:</p><p><a href="https://preview.redd.it/cat123.jpeg?width=640&amp;auto=webp">https://preview.redd.it/cat123.jpeg?width=640&amp;auto=webp</a></p>'
+    );
+    expect(html).toContain('<img');
+    expect(html).toContain('class="rd-inline-img"');
+    expect(html).toContain('https://preview.redd.it/cat123.jpeg?width=640');
+  });
 });
