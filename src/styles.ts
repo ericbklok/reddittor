@@ -1518,4 +1518,83 @@ export const APP_STYLES = `
 .rd-carousel-dot.active {
   background: #fff;
 }
+
+/* Configurable motion & smooth UI transitions */
+.rd-app {
+  --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-ui: 260ms;
+  transition: background-color 0.24s ease, color 0.2s ease;
+}
+.rd-app[data-motion="bouncy"] {
+  --ease-ui: cubic-bezier(0.34, 1.38, 0.64, 1);
+  --dur-ui: 340ms;
+}
+.rd-app[data-motion="off"] {
+  --ease-ui: linear;
+  --dur-ui: 0ms;
+}
+
+@keyframes rdFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes rdSlideInLeft {
+  from { transform: translateX(-100%); opacity: 0.7; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes rdSlideInRight {
+  from { transform: translateX(100%); opacity: 0.85; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes rdSplitIn {
+  from { transform: translateX(28px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes rdFloatIn {
+  from { transform: translateY(-16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes rdModalPop {
+  from { transform: translateY(14px) scale(0.97); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.rd-app:not([data-motion="off"]) .rd-backdrop {
+  animation: rdFadeIn 180ms ease-out both;
+}
+.rd-app:not([data-motion="off"]) .rd-sidebar.open {
+  animation: rdSlideInLeft var(--dur-ui) var(--ease-ui) both;
+}
+.rd-app:not([data-motion="off"]) .rd-feed-sticky-top.floating {
+  animation: rdFloatIn 200ms var(--ease-ui) both;
+}
+.rd-app:not([data-motion="off"]) .rd-modal-overlay,
+.rd-app:not([data-motion="off"]) .rd-lightbox {
+  animation: rdFadeIn 180ms ease-out both;
+}
+.rd-app:not([data-motion="off"]) .rd-modal {
+  animation: rdModalPop var(--dur-ui) var(--ease-ui) both;
+}
+
+@media (min-width: 840px) {
+  .rd-app:not([data-motion="off"]):not(.is-resizing) .rd-feed-pane {
+    transition: flex-basis var(--dur-ui) var(--ease-ui), max-width var(--dur-ui) var(--ease-ui);
+  }
+  .rd-app.has-thread:not([data-motion="off"]) .rd-thread-pane {
+    animation: rdSplitIn var(--dur-ui) var(--ease-ui) both;
+  }
+}
+
+@media (max-width: 839px) {
+  .rd-app:not([data-motion="off"]) .rd-thread-pane.open {
+    animation: rdSlideInRight var(--dur-ui) var(--ease-ui) both;
+  }
+}
+
+.rd-app[data-motion="off"] *,
+.rd-app[data-motion="off"] *::before,
+.rd-app[data-motion="off"] *::after {
+  animation-duration: 0ms !important;
+  transition-duration: 0ms !important;
+}
 `;

@@ -535,8 +535,9 @@ export function App({ onViewOriginalReddit }: AppProps) {
 
   return (
     <div
-      class={`rd-app${selectedPost ? ' has-thread' : ''}`}
+      class={`rd-app${selectedPost ? ' has-thread' : ''}${isResizingSplit ? ' is-resizing' : ''}`}
       data-theme={resolvedTheme}
+      data-motion={prefs.motion}
       style={`--card-img-max-h: ${prefs.imageMaxHeight}px; --feed-pane-width: ${splitWidthPct}%;`}
     >
       <SubredditSidebar

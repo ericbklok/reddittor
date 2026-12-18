@@ -625,6 +625,7 @@ export function FeedView({
                     <MediaPlayer
                       post={post}
                       muteAll={muteAll}
+                      onToggleMuteAll={onToggleMuteAll}
                       autoPlayOnScroll={autoPlayVideos}
                       showTimeline={showVideoTimeline}
                     />

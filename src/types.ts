@@ -24,6 +24,8 @@ export type ThemeMode =
 
 export type DensityMode = 'comfortable' | 'compact';
 
+export type MotionMode = 'smooth' | 'bouncy' | 'off';
+
 export interface Post {
   id: string; // e.g. "t3_abc123"
   title: string;
@@ -111,4 +113,5 @@ export interface UserPreferences {
   offlineMode: boolean;
   offlineCacheMaxMB: number;
   splitPaneWidthPct: number;
+  motion: MotionMode;
 }

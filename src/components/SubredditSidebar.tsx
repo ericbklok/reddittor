@@ -8,7 +8,7 @@ import {
   normalizeSubredditName,
   parseSubredditListInput,
 } from '../storage';
-import type { DensityMode, ThemeMode, UserPreferences } from '../types';
+import type { DensityMode, MotionMode, ThemeMode, UserPreferences } from '../types';
 
 export interface SubredditSidebarProps {
   isOpen: boolean;
@@ -154,7 +154,7 @@ export function SubredditSidebar({
               style="font-size: 11px; color: var(--op-text); text-decoration: none;"
               title="Open cache-busted update page"
             >
-              v0.9.0 ↻
+              v0.9.1 ↻
             </a>
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
@@ -373,6 +373,20 @@ export function SubredditSidebar({
               <option value="synthwave">🌆 Neon Synthwave</option>
               <option value="paper">📖 Warm Paper</option>
               <option value="ocean3d">🌊 Frosted Ocean 3D</option>
+            </select>
+          </div>
+          <div class="rd-row">
+            <span>Animations</span>
+            <select
+              class="rd-select"
+              value={prefs.motion}
+              onChange={(e) =>
+                onUpdatePrefs({ ...prefs, motion: (e.target as HTMLSelectElement).value as MotionMode })
+              }
+            >
+              <option value="smooth">Smooth</option>
+              <option value="bouncy">Playful / Bouncy</option>
+              <option value="off">Off (Instant)</option>
             </select>
           </div>
           <div class="rd-row">

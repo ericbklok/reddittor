@@ -5,6 +5,7 @@ import { useTapGuard } from '../utils/touch';
 export interface MediaPlayerProps {
   post: Post;
   muteAll: boolean;
+  onToggleMuteAll?: () => void;
   autoPlayOnScroll?: boolean;
   showTimeline?: boolean;
   inThread?: boolean;
@@ -21,6 +22,7 @@ function formatVideoTime(sec: number): string {
 export function MediaPlayer({
   post,
   muteAll,
+  onToggleMuteAll,
   autoPlayOnScroll = true,
   showTimeline = true,
   inThread = false,
@@ -32,15 +34,9 @@ export function MediaPlayer({
   const [isPaused, setIsPaused] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [localMuted, setLocalMuted] = useState<boolean | null>(null);
 
   const isGif = Boolean(post.isGif);
-  const effectiveMuted = isGif ? true : localMuted !== null ? localMuted : muteAll;
-
-  // Reset per-video override whenever the global Mute All toggle changes
-  useEffect(() => {
-    setLocalMuted(null);
-  }, [muteAll]);
+  const effectiveMuted = isGif || muteAll;
 
   const videoTap = useTapGuard((e) => {
     e.stopPropagation();
@@ -178,8 +174,7 @@ export function MediaPlayer({
   const handleToggleMute = (e: MouseEvent) => {
     e.stopPropagation();
     if (isGif) return;
-    const nextMuted = !effectiveMuted;
-    setLocalMuted(nextMuted);
+    const nextMuted = !muteAll;
     const el = videoRef.current;
     if (el) {
       el.muted = nextMuted;
@@ -188,6 +183,7 @@ export function MediaPlayer({
         void el.play().catch(() => {});
       }
     }
+    onToggleMuteAll?.();
   };
 
   const stageAspectRatio =

@@ -451,6 +451,7 @@ export function ThreadView({
                 <MediaPlayer
                   post={activePost}
                   muteAll={muteAll}
+                  onToggleMuteAll={onToggleMuteAll}
                   showTimeline={showVideoTimeline}
                   inThread
                 />

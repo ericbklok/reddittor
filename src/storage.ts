@@ -22,6 +22,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   offlineMode: false,
   offlineCacheMaxMB: 100,
   splitPaneWidthPct: 46,
+  motion: 'smooth',
 };
 
 function clampImageHeight(val: unknown): number {
@@ -92,6 +93,10 @@ export function loadPreferences(): UserPreferences {
       offlineMode: Boolean(parsed.offlineMode),
       offlineCacheMaxMB: clampOfflineCacheMaxMB(parsed.offlineCacheMaxMB),
       splitPaneWidthPct: clampSplitPaneWidthPct(parsed.splitPaneWidthPct),
+      motion:
+        parsed.motion === 'smooth' || parsed.motion === 'bouncy' || parsed.motion === 'off'
+          ? parsed.motion
+          : DEFAULT_PREFS.motion,
     };
   } catch {
     return { ...DEFAULT_PREFS, followedSubreddits: [...DEFAULT_PREFS.followedSubreddits] };
@@ -181,6 +186,10 @@ export function importSettingsJson(jsonText: string): UserPreferences | null {
       offlineMode: Boolean(source.offlineMode),
       offlineCacheMaxMB: clampOfflineCacheMaxMB(source.offlineCacheMaxMB),
       splitPaneWidthPct: clampSplitPaneWidthPct(source.splitPaneWidthPct),
+      motion:
+        source.motion === 'smooth' || source.motion === 'bouncy' || source.motion === 'off'
+          ? source.motion
+          : DEFAULT_PREFS.motion,
     };
   } catch {
     return null;
