@@ -253,10 +253,10 @@ export function ThreadView({
     const dy = Math.abs(touch.clientY - start.y);
 
     if (!start.locked) {
-      if (dx > 14 && dx > dy * 1.4) {
-        start.locked = 'h';
-      } else if (dy > 14) {
+      if (dy > 8 && dy >= Math.abs(dx) * 0.7) {
         start.locked = 'v';
+      } else if (dx > 24 && dx > dy * 2.2) {
+        start.locked = 'h';
       }
     }
 
@@ -276,9 +276,14 @@ export function ThreadView({
     const dx = touch.clientX - start.x;
     const dy = Math.abs(touch.clientY - start.y);
     setDragX(0);
-    if (start.locked === 'h' && dx > 75 && dx > dy * 1.3) {
+    if (start.locked === 'h' && dx > 80 && dx > dy * 1.5) {
       onClose();
     }
+  };
+
+  const handleTouchCancel = () => {
+    touchStartRef.current = null;
+    setDragX(0);
   };
 
   const activePost = fullPost ?? post;
@@ -363,10 +368,7 @@ export function ThreadView({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      onTouchCancel={() => {
-        touchStartRef.current = null;
-        setDragX(0);
-      }}
+      onTouchCancel={handleTouchCancel}
       onClick={handleContentLinkClick}
     >
       {!activePost ? (

@@ -78,6 +78,18 @@ function mountReddittor(): void {
 
   let isReaderActive = true;
 
+  // Prevent Reddit's hidden background SPA listeners on document/window from calling
+  // preventDefault() on our touch/wheel events and freezing iOS Safari scrolling.
+  const isolateScrollEvent = (e: Event) => {
+    if (isReaderActive) {
+      e.stopPropagation();
+    }
+  };
+  host.addEventListener('touchstart', isolateScrollEvent, { passive: true });
+  host.addEventListener('touchmove', isolateScrollEvent, { passive: true });
+  host.addEventListener('touchend', isolateScrollEvent, { passive: true });
+  host.addEventListener('wheel', isolateScrollEvent, { passive: true });
+
   const applyHostMode = (active: boolean) => {
     if (active) {
       ensureEdgeToEdgeViewport();

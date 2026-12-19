@@ -10,6 +10,13 @@ export interface GalleryCarouselProps {
   onOpenLightbox: (images: string[], index: number, title: string) => void;
 }
 
+interface SwipeState {
+  startX: number;
+  startY: number;
+  startTime: number;
+  locked: 'h' | 'v' | null;
+}
+
 export function GalleryCarousel({
   images,
   title,
@@ -17,14 +24,18 @@ export function GalleryCarousel({
   offlineMode = false,
   onOpenLightbox,
 }: GalleryCarouselProps) {
-  const trackRef = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
+  const [dragX, setDragX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
   const [rejectedUrls, setRejectedUrls] = useState<Set<string>>(() => new Set());
   const tappedIndexRef = useRef(0);
+  const swipeRef = useRef<SwipeState | null>(null);
+  const suppressClickUntilRef = useRef(0);
 
   const visibleImages = images.filter((u) => !rejectedUrls.has(u));
 
   const imgDoubleTap = useDoubleTapGuard(() => {
+    if (Date.now() < suppressClickUntilRef.current) return;
     onOpenLightbox(visibleImages, Math.min(tappedIndexRef.current, Math.max(0, visibleImages.length - 1)), title);
   });
 
@@ -40,28 +51,97 @@ export function GalleryCarousel({
     });
   };
 
-  const handleScroll = () => {
-    const el = trackRef.current;
-    if (!el || el.clientWidth === 0) return;
-    const nextIdx = Math.round(el.scrollLeft / el.clientWidth);
-    const clamped = Math.max(0, Math.min(visibleImages.length - 1, nextIdx));
-    if (clamped !== index) setIndex(clamped);
-  };
-
-  const scrollToIndex = (targetIdx: number) => {
-    const el = trackRef.current;
-    if (!el) return;
+  const goToIndex = (targetIdx: number) => {
     const clamped = Math.max(0, Math.min(visibleImages.length - 1, targetIdx));
     setIndex(clamped);
-    el.scrollTo({ left: clamped * el.clientWidth, behavior: 'smooth' });
+    setDragX(0);
+    setIsDragging(false);
+  };
+
+  const handleTouchStart = (e: TouchEvent) => {
+    if (visibleImages.length <= 1 || e.touches.length !== 1) {
+      swipeRef.current = null;
+      return;
+    }
+    const t = e.touches[0];
+    swipeRef.current = {
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: Date.now(),
+      locked: null,
+    };
+  };
+
+  const handleTouchMove = (e: TouchEvent) => {
+    const s = swipeRef.current;
+    if (!s || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - s.startX;
+    const dy = t.clientY - s.startY;
+
+    if (!s.locked) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+        // Vertical scroll takes priority immediately so feed/thread scrolling never stalls
+        s.locked = 'v';
+        return;
+      }
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        s.locked = 'h';
+        setIsDragging(true);
+      }
+    }
+
+    if (s.locked === 'h') {
+      e.stopPropagation();
+      const atStart = safeIndex === 0 && dx > 0;
+      const atEnd = safeIndex === visibleImages.length - 1 && dx < 0;
+      setDragX(atStart || atEnd ? dx * 0.3 : dx);
+    }
+  };
+
+  const handleTouchEnd = (e: TouchEvent) => {
+    const s = swipeRef.current;
+    swipeRef.current = null;
+    setIsDragging(false);
+    setDragX(0);
+
+    if (!s || s.locked !== 'h') return;
+    suppressClickUntilRef.current = Date.now() + 350;
+
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - s.startX;
+    const elapsed = Math.max(1, Date.now() - s.startTime);
+    const velocity = Math.abs(dx) / elapsed; // px/ms
+
+    if (Math.abs(dx) >= 40 || (Math.abs(dx) >= 18 && velocity > 0.35)) {
+      if (dx < 0 && safeIndex < visibleImages.length - 1) {
+        setIndex(safeIndex + 1);
+      } else if (dx > 0 && safeIndex > 0) {
+        setIndex(safeIndex - 1);
+      }
+    }
+  };
+
+  const handleTouchCancel = () => {
+    swipeRef.current = null;
+    setIsDragging(false);
+    setDragX(0);
   };
 
   return (
     <div
       class={`rd-carousel${inThread ? ' in-thread' : ''}`}
       onClick={(e) => e.stopPropagation()}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
     >
-      <div class="rd-carousel-track" ref={trackRef} onScroll={handleScroll}>
+      <div
+        class={`rd-carousel-track${isDragging ? ' dragging' : ''}`}
+        style={`transform: translate3d(calc(${-safeIndex * 100}% + ${dragX}px), 0, 0);`}
+      >
         {visibleImages.map((url, idx) => (
           <div key={`${url}-${idx}`} class="rd-carousel-slide">
             <OfflineImg
@@ -69,6 +149,7 @@ export function GalleryCarousel({
               src={url}
               preferOffline={offlineMode}
               alt=""
+              draggable={false}
               loading={idx <= 1 ? 'eager' : 'lazy'}
               onLoad={(e) => {
                 const img = e.currentTarget as HTMLImageElement;
@@ -83,6 +164,10 @@ export function GalleryCarousel({
               }}
               onTouchMove={imgDoubleTap.onTouchMove}
               onClick={(e) => {
+                if (Date.now() < suppressClickUntilRef.current) {
+                  e.stopPropagation();
+                  return;
+                }
                 tappedIndexRef.current = idx;
                 imgDoubleTap.onClick(e);
               }}
@@ -117,7 +202,7 @@ export function GalleryCarousel({
               aria-label="Previous photo"
               onClick={(e) => {
                 e.stopPropagation();
-                scrollToIndex(safeIndex - 1);
+                goToIndex(safeIndex - 1);
               }}
             >
               ‹
@@ -131,7 +216,7 @@ export function GalleryCarousel({
               aria-label="Next photo"
               onClick={(e) => {
                 e.stopPropagation();
-                scrollToIndex(safeIndex + 1);
+                goToIndex(safeIndex + 1);
               }}
             >
               ›

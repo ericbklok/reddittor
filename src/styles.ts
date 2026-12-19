@@ -316,6 +316,7 @@ export const APP_STYLES = `
   flex: 1;
   display: flex;
   min-width: 0;
+  min-height: 0;
   position: relative;
 }
 
@@ -326,6 +327,7 @@ export const APP_STYLES = `
   flex-direction: column;
   background: var(--bg);
   min-width: 0;
+  min-height: 0;
 }
 
 /* Inline at top of feed (no fixed/sticky bar at top:0) so iOS 26 Safari always draws behind Dynamic Island */
@@ -402,7 +404,8 @@ export const APP_STYLES = `
 .rd-app.has-thread {
   position: fixed;
   inset: 0;
-  height: 100dvh;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
 }
 .rd-app.has-thread .rd-main {
@@ -772,9 +775,11 @@ export const APP_STYLES = `
 /* Feed scroll list */
 .rd-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
+  touch-action: pan-y;
   padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -1470,6 +1475,9 @@ export const APP_STYLES = `
   background: #08090c;
   border: 1px solid var(--border);
   margin: 2px 0 4px;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .rd-carousel.in-thread {
   margin: 10px 0;
@@ -1477,22 +1485,18 @@ export const APP_STYLES = `
 }
 .rd-carousel-track {
   display: flex;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-x: contain;
-  touch-action: pan-x pan-y;
-  scrollbar-width: none;
+  width: 100%;
+  touch-action: pan-y;
+  will-change: transform;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.rd-carousel-track::-webkit-scrollbar {
-  display: none;
+.rd-carousel-track.dragging {
+  transition: none;
 }
 .rd-carousel-slide {
   flex: 0 0 100%;
   width: 100%;
   height: var(--card-img-max-h, 420px);
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1510,6 +1514,9 @@ export const APP_STYLES = `
   object-fit: contain;
   display: block;
   cursor: zoom-in;
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .rd-carousel-nav {
   position: absolute;
@@ -1527,6 +1534,7 @@ export const APP_STYLES = `
   display: flex;
   align-items: center;
   justify-content: center;
+  z-index: 3;
 }
 .rd-carousel-nav.prev { left: 8px; }
 .rd-carousel-nav.next { right: 8px; }
@@ -1541,6 +1549,7 @@ export const APP_STYLES = `
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.52);
   pointer-events: none;
+  z-index: 3;
 }
 .rd-carousel-dot {
   width: 6px;
@@ -1596,21 +1605,22 @@ export const APP_STYLES = `
   to { transform: translateY(0) scale(1); opacity: 1; }
 }
 
+/* Use backwards (never both/forwards) so WebKit drops transform layers after entrance and never freezes inner scrolling */
 .rd-app:not([data-motion="off"]) .rd-backdrop {
-  animation: rdFadeIn 180ms ease-out both;
+  animation: rdFadeIn 180ms ease-out backwards;
 }
 .rd-app:not([data-motion="off"]) .rd-sidebar.open {
-  animation: rdSlideInLeft var(--dur-ui) var(--ease-ui) both;
+  animation: rdSlideInLeft var(--dur-ui) var(--ease-ui) backwards;
 }
 .rd-app:not([data-motion="off"]) .rd-quick-pill {
-  animation: rdFloatIn 200ms var(--ease-ui) both;
+  animation: rdFloatIn 200ms var(--ease-ui) backwards;
 }
 .rd-app:not([data-motion="off"]) .rd-modal-overlay,
 .rd-app:not([data-motion="off"]) .rd-lightbox {
-  animation: rdFadeIn 180ms ease-out both;
+  animation: rdFadeIn 180ms ease-out backwards;
 }
 .rd-app:not([data-motion="off"]) .rd-modal {
-  animation: rdModalPop var(--dur-ui) var(--ease-ui) both;
+  animation: rdModalPop var(--dur-ui) var(--ease-ui) backwards;
 }
 
 @media (min-width: 680px) {
@@ -1618,7 +1628,7 @@ export const APP_STYLES = `
     transition: flex-basis var(--dur-ui) var(--ease-ui), max-width var(--dur-ui) var(--ease-ui);
   }
   .rd-app.has-thread:not([data-motion="off"]) .rd-thread-pane {
-    animation: rdSplitIn var(--dur-ui) var(--ease-ui) both;
+    animation: rdSplitIn var(--dur-ui) var(--ease-ui) backwards;
   }
 }
 
@@ -1627,7 +1637,7 @@ export const APP_STYLES = `
     transition: flex-basis var(--dur-ui) var(--ease-ui), max-height var(--dur-ui) var(--ease-ui);
   }
   .rd-app.has-thread:not([data-motion="off"]) .rd-thread-pane {
-    animation: rdSplitUp var(--dur-ui) var(--ease-ui) both;
+    animation: rdSplitUp var(--dur-ui) var(--ease-ui) backwards;
   }
 }
 
