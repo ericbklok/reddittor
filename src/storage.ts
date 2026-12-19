@@ -22,6 +22,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   offlineMode: false,
   offlineCacheMaxMB: 100,
   splitPaneWidthPct: 46,
+  mobileSplitHeightPct: 46,
   motion: 'smooth',
 };
 
@@ -38,6 +39,11 @@ export function clampOfflineCacheMaxMB(val: unknown): number {
 export function clampSplitPaneWidthPct(val: unknown): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return DEFAULT_PREFS.splitPaneWidthPct;
   return Math.max(28, Math.min(70, Math.round(val)));
+}
+
+export function clampMobileSplitHeightPct(val: unknown): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return DEFAULT_PREFS.mobileSplitHeightPct;
+  return Math.max(25, Math.min(72, Math.round(val)));
 }
 
 function safeGetItem(key: string): string | null {
@@ -93,6 +99,7 @@ export function loadPreferences(): UserPreferences {
       offlineMode: Boolean(parsed.offlineMode),
       offlineCacheMaxMB: clampOfflineCacheMaxMB(parsed.offlineCacheMaxMB),
       splitPaneWidthPct: clampSplitPaneWidthPct(parsed.splitPaneWidthPct),
+      mobileSplitHeightPct: clampMobileSplitHeightPct(parsed.mobileSplitHeightPct),
       motion:
         parsed.motion === 'smooth' || parsed.motion === 'bouncy' || parsed.motion === 'off'
           ? parsed.motion
@@ -186,6 +193,7 @@ export function importSettingsJson(jsonText: string): UserPreferences | null {
       offlineMode: Boolean(source.offlineMode),
       offlineCacheMaxMB: clampOfflineCacheMaxMB(source.offlineCacheMaxMB),
       splitPaneWidthPct: clampSplitPaneWidthPct(source.splitPaneWidthPct),
+      mobileSplitHeightPct: clampMobileSplitHeightPct(source.mobileSplitHeightPct),
       motion:
         source.motion === 'smooth' || source.motion === 'bouncy' || source.motion === 'off'
           ? source.motion

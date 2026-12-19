@@ -328,31 +328,27 @@ export const APP_STYLES = `
   min-width: 0;
 }
 
-/* Inline at top of feed (no sticky/fixed bar at top:0) so iOS 26 Safari lets content scroll behind Dynamic Island */
+/* Inline at top of feed (no fixed/sticky bar at top:0) so iOS 26 Safari always draws behind Dynamic Island */
 .rd-feed-sticky-top {
   position: relative;
   z-index: 20;
   background: var(--bg-elevated);
 }
 
-/* When scrolling back up mid-feed, float the toolbar 12px below the top edge so Safari 26 doesn't lock a solid status bar */
-.rd-feed-sticky-top.floating {
+/* Compact bottom-left quick nav pill (< 120px wide, away from top edge so Dynamic Island never locks) */
+.rd-quick-pill {
   position: fixed;
-  top: 12px;
-  left: 10px;
-  right: 10px;
-  max-width: 800px;
-  margin: 0 auto;
+  left: 14px;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 24;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  overflow: hidden;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-}
-
-.rd-feed-sticky-top.floating .rd-header {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  min-height: 44px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
 .rd-thread-header-wrap {
@@ -390,6 +386,7 @@ export const APP_STYLES = `
   flex-direction: column;
   background: var(--bg);
   min-width: 0;
+  min-height: 0;
   position: relative;
 }
 
@@ -401,21 +398,41 @@ export const APP_STYLES = `
   display: none;
 }
 
-/* iPad / wide viewport (>= 840px) when a thread IS open: independent 2-column split */
-@media (min-width: 840px) {
-  .rd-app.has-thread {
-    position: fixed;
-    inset: 0;
-    height: 100dvh;
-    overflow: hidden;
-  }
+/* Shared split-pane shell when a thread IS open (both landscape left/right and portrait top/bottom) */
+.rd-app.has-thread {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  overflow: hidden;
+}
+.rd-app.has-thread .rd-main {
+  height: 100%;
+  overflow: hidden;
+}
+.rd-app.has-thread .rd-feed-sticky-top {
+  position: sticky;
+  top: 0;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rd-app.has-thread .rd-feed-sticky-top.hidden {
+  transform: translateY(-100%);
+  pointer-events: none;
+}
+.rd-app.has-thread .rd-thread-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Landscape phone / iPad / wide viewport (>= 680px): Left/Right 2-column split */
+@media (min-width: 680px) {
   .rd-app.has-thread .rd-main {
-    height: 100%;
-    overflow: hidden;
+    flex-direction: row;
   }
   .rd-app.has-thread .rd-feed-pane {
     flex: 0 0 var(--feed-pane-width, 46%);
-    min-width: 280px;
+    min-width: 260px;
     max-width: 72%;
     border-right: 1px solid var(--border);
     height: 100%;
@@ -449,38 +466,54 @@ export const APP_STYLES = `
     width: 5px;
     height: 64px;
   }
-  .rd-app.has-thread .rd-feed-sticky-top {
-    position: sticky;
-    top: 0;
-    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .rd-app.has-thread .rd-feed-sticky-top.hidden {
-    transform: translateY(-100%);
-    pointer-events: none;
-  }
-  .rd-app.has-thread .rd-thread-pane {
-    height: 100%;
-    overflow: hidden;
-  }
 }
 
-/* Mobile / narrow viewport (< 840px): feed stays on window scroll, thread slides over */
-@media (max-width: 839px) {
-  .rd-feed-pane .rd-scroll {
-    overflow: visible;
+/* Portrait phone (< 680px): Top/Bottom 2-row split when a thread is open (with horizontal resizer) */
+@media (max-width: 679px) {
+  .rd-app.has-thread .rd-main {
+    flex-direction: column;
   }
-  .rd-main:not(.has-thread) .rd-thread-pane,
-  .rd-thread-pane {
-    display: none;
-    position: fixed;
-    inset: 0;
-    z-index: 30;
+  .rd-app.has-thread .rd-feed-pane {
+    flex: 0 0 var(--mobile-feed-height, 46%);
+    min-height: 160px;
+    max-height: 75%;
+    border-bottom: 1px solid var(--border);
+    width: 100%;
     overflow: hidden;
-    overscroll-behavior: contain;
-    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.45);
   }
-  .rd-thread-pane.open {
+  .rd-app.has-thread .rd-split-resizer {
     display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 16px;
+    height: 16px;
+    width: 100%;
+    margin: -8px 0;
+    z-index: 25;
+    cursor: row-resize;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    position: relative;
+  }
+  .rd-app.has-thread .rd-split-resizer::after {
+    content: '';
+    width: 48px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border);
+    transition: background 0.14s ease, width 0.14s ease, height 0.14s ease;
+  }
+  .rd-app.has-thread .rd-split-resizer:hover::after,
+  .rd-app.has-thread .rd-split-resizer.dragging::after {
+    background: var(--accent);
+    width: 72px;
+    height: 5px;
+  }
+  .rd-app.has-thread .rd-thread-pane .rd-header {
+    padding-top: 8px;
+    padding-bottom: 8px;
+    min-height: 44px;
   }
 }
 
@@ -1550,8 +1583,12 @@ export const APP_STYLES = `
   from { transform: translateX(28px); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
 }
+@keyframes rdSplitUp {
+  from { transform: translateY(28px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
 @keyframes rdFloatIn {
-  from { transform: translateY(-16px); opacity: 0; }
+  from { transform: translateY(14px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 }
 @keyframes rdModalPop {
@@ -1565,7 +1602,7 @@ export const APP_STYLES = `
 .rd-app:not([data-motion="off"]) .rd-sidebar.open {
   animation: rdSlideInLeft var(--dur-ui) var(--ease-ui) both;
 }
-.rd-app:not([data-motion="off"]) .rd-feed-sticky-top.floating {
+.rd-app:not([data-motion="off"]) .rd-quick-pill {
   animation: rdFloatIn 200ms var(--ease-ui) both;
 }
 .rd-app:not([data-motion="off"]) .rd-modal-overlay,
@@ -1576,7 +1613,7 @@ export const APP_STYLES = `
   animation: rdModalPop var(--dur-ui) var(--ease-ui) both;
 }
 
-@media (min-width: 840px) {
+@media (min-width: 680px) {
   .rd-app:not([data-motion="off"]):not(.is-resizing) .rd-feed-pane {
     transition: flex-basis var(--dur-ui) var(--ease-ui), max-width var(--dur-ui) var(--ease-ui);
   }
@@ -1585,9 +1622,12 @@ export const APP_STYLES = `
   }
 }
 
-@media (max-width: 839px) {
-  .rd-app:not([data-motion="off"]) .rd-thread-pane.open {
-    animation: rdSlideInRight var(--dur-ui) var(--ease-ui) both;
+@media (max-width: 679px) {
+  .rd-app:not([data-motion="off"]):not(.is-resizing) .rd-feed-pane {
+    transition: flex-basis var(--dur-ui) var(--ease-ui), max-height var(--dur-ui) var(--ease-ui);
+  }
+  .rd-app.has-thread:not([data-motion="off"]) .rd-thread-pane {
+    animation: rdSplitUp var(--dur-ui) var(--ease-ui) both;
   }
 }
 

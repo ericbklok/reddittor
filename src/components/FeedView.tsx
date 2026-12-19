@@ -137,7 +137,7 @@ export function FeedView({
   const [showSearchBar, setShowSearchBar] = useState(Boolean(searchQuery));
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const [toolbarHidden, setToolbarHidden] = useState(false);
-  const [toolbarFloating, setToolbarFloating] = useState(false);
+  const [showQuickPill, setShowQuickPill] = useState(false);
   const showSearchBarRef = useRef(showSearchBar);
   showSearchBarRef.current = showSearchBar;
   const scrollDirRef = useRef<{ lastY: number; accum: number }>({ lastY: 0, accum: 0 });
@@ -147,26 +147,24 @@ export function FeedView({
     if (p) onOpenLightbox(p.mediaUrls, 0, p.title);
   });
 
-  // In single-column mode (or mobile), we scroll `window` so iOS/iPadOS Safari auto-collapses its toolbar.
-  // On iPad (>= 840px) with a thread open, we switch to independent inner scrolling.
-  const isSplitPaneScroll = hasThread && typeof window !== 'undefined' && window.innerWidth >= 840;
+  // In single-column mode (no thread open), we scroll `window` so iOS Safari auto-collapses
+  // its toolbar and draws behind the Dynamic Island. Whenever a thread IS open (top/bottom on
+  // portrait mobile or left/right on landscape/iPad), we use independent inner split scrolling.
+  const isSplitPaneScroll = hasThread;
 
   useEffect(() => {
     setSearchDraft(searchQuery);
     if (!searchQuery) setShowSearchBar(false);
     setToolbarHidden(false);
-    setToolbarFloating(false);
+    setShowQuickPill(false);
     scrollDirRef.current = { lastY: isSplitPaneScroll ? (scrollRef.current?.scrollTop ?? 0) : window.scrollY, accum: 0 };
   }, [searchQuery, feedKey]);
 
   useEffect(() => {
     if (showSearchBar) {
       setToolbarHidden(false);
-      if (!isSplitPaneScroll && window.scrollY > 120) {
-        setToolbarFloating(true);
-      }
     }
-  }, [showSearchBar, isSplitPaneScroll]);
+  }, [showSearchBar]);
 
   const updateToolbarVisibility = () => {
     if (showSearchBarRef.current) {
@@ -180,11 +178,11 @@ export function FeedView({
       : Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
 
     const state = scrollDirRef.current;
-    if (currentY <= 110) {
+    if (currentY <= 120) {
       state.lastY = Math.max(0, currentY);
       state.accum = 0;
       setToolbarHidden(false);
-      setToolbarFloating(false);
+      setShowQuickPill(false);
       return;
     }
     // Ignore iOS Safari bottom rubber-band bounce so toolbar doesn't flash at end of feed
@@ -205,12 +203,12 @@ export function FeedView({
 
     if (state.accum >= 18) {
       setToolbarHidden(true);
-      setToolbarFloating(false);
+      setShowQuickPill(false);
       state.accum = 0;
     } else if (state.accum <= -14) {
       setToolbarHidden(false);
-      if (!isSplitPaneScroll && currentY > 120) {
-        setToolbarFloating(true);
+      if (!isSplitPaneScroll && currentY > 220) {
+        setShowQuickPill(true);
       }
       state.accum = 0;
     }
@@ -288,7 +286,7 @@ export function FeedView({
         scrollDirRef.current = { lastY: saved.scrollTop, accum: 0 };
       }
       setToolbarHidden(false);
-      setToolbarFloating(false);
+      setShowQuickPill(false);
     });
   };
 
@@ -300,12 +298,12 @@ export function FeedView({
     restoreSavedPosition();
   }, [feedKey, loading, posts.length]);
 
-  // Sync scroll position smoothly when switching between single-column window scroll and iPad 2-column split
+  // Sync scroll position smoothly when switching between single-column window scroll and split pane
   useEffect(() => {
     if (lastModeRef.current === isSplitPaneScroll) return;
     lastModeRef.current = isSplitPaneScroll;
     setToolbarHidden(false);
-    setToolbarFloating(false);
+    setShowQuickPill(false);
     if (posts.length > 0) {
       restoreSavedPosition();
     }
@@ -351,15 +349,7 @@ export function FeedView({
     <section class="rd-feed-pane" aria-label="Post Feed">
       <div class="rd-scroll" ref={scrollRef} onScroll={handleScroll}>
         <div
-          class={`rd-feed-sticky-top${
-            isSplitPaneScroll
-              ? toolbarHidden
-                ? ' hidden'
-                : ''
-              : toolbarFloating
-              ? ' floating'
-              : ''
-          }`}
+          class={`rd-feed-sticky-top${isSplitPaneScroll && toolbarHidden ? ' hidden' : ''}`}
         >
           <header class="rd-header">
             <button type="button" class="rd-btn ghost" onClick={onOpenSidebar} aria-label="Open Subreddits">
@@ -426,7 +416,7 @@ export function FeedView({
                 title={hideRead ? 'Showing unread only (tap to show all)' : 'Hide already-read posts'}
                 aria-label="Toggle hide read posts"
               >
-                👁
+                Hide read
               </button>
             )}
 
@@ -746,6 +736,32 @@ export function FeedView({
           )}
         </div>
       </div>
+
+      {showQuickPill && !isSplitPaneScroll && (
+        <div class="rd-quick-pill" role="toolbar" aria-label="Quick navigation">
+          <button
+            type="button"
+            class="rd-btn sm ghost"
+            onClick={onOpenSidebar}
+            aria-label="Open Subreddits"
+            title="Open Subreddits"
+          >
+            ☰
+          </button>
+          <button
+            type="button"
+            class="rd-btn sm ghost"
+            onClick={() => {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              setShowQuickPill(false);
+            }}
+            aria-label="Scroll to top"
+            title="Back to top"
+          >
+            ↑ Top
+          </button>
+        </div>
+      )}
     </section>
   );
 }

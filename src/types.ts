@@ -113,5 +113,6 @@ export interface UserPreferences {
   offlineMode: boolean;
   offlineCacheMaxMB: number;
   splitPaneWidthPct: number;
+  mobileSplitHeightPct: number;
   motion: MotionMode;
 }
