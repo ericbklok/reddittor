@@ -504,7 +504,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
     if (window.innerWidth < 680) {
       if (rect.height <= 0) return;
       const rawPct = ((e.clientY - rect.top) / rect.height) * 100;
-      setMobileSplitHeightPct(clampMobileSplitHeightPct(rawPct));
+      setMobileSplitHeightPct(rawPct < 6 ? 0 : clampMobileSplitHeightPct(rawPct));
     } else {
       if (rect.width <= 0) return;
       const rawPct = ((e.clientX - rect.left) / rect.width) * 100;
@@ -580,7 +580,9 @@ export function App({ onViewOriginalReddit }: AppProps) {
 
   return (
     <div
-      class={`rd-app${selectedPost ? ' has-thread' : ''}${isResizingSplit ? ' is-resizing' : ''}`}
+      class={`rd-app${selectedPost ? ' has-thread' : ''}${isResizingSplit ? ' is-resizing' : ''}${
+        mobileSplitHeightPct <= 0 ? ' mobile-comments-full' : ''
+      }`}
       data-theme={resolvedTheme}
       data-motion={prefs.motion}
       style={`--card-img-max-h: ${prefs.imageMaxHeight}px; --feed-pane-width: ${splitWidthPct}%; --mobile-feed-height: ${mobileSplitHeightPct}%;`}

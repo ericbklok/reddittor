@@ -459,11 +459,14 @@ export const APP_STYLES = `
   }
   .rd-app.has-thread .rd-feed-pane {
     flex: 0 0 var(--mobile-feed-height, 46%);
-    min-height: 160px;
+    min-height: 0;
     max-height: 75%;
     border-bottom: 1px solid var(--border);
     width: 100%;
     overflow: hidden;
+  }
+  .rd-app.has-thread.mobile-comments-full .rd-feed-pane {
+    border-bottom: none;
   }
   .rd-app.has-thread .rd-split-resizer {
     display: flex;
@@ -479,6 +482,13 @@ export const APP_STYLES = `
     user-select: none;
     -webkit-user-select: none;
     position: relative;
+  }
+  .rd-app.has-thread.mobile-comments-full .rd-split-resizer {
+    flex: 0 0 calc(20px + env(safe-area-inset-top, 0px));
+    height: calc(20px + env(safe-area-inset-top, 0px));
+    margin: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+    background: var(--bg-elevated);
   }
   .rd-app.has-thread .rd-split-resizer::after {
     content: '';

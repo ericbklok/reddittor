@@ -43,7 +43,7 @@ export function clampSplitPaneWidthPct(val: unknown): number {
 
 export function clampMobileSplitHeightPct(val: unknown): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return DEFAULT_PREFS.mobileSplitHeightPct;
-  return Math.max(25, Math.min(72, Math.round(val)));
+  return Math.max(0, Math.min(75, Math.round(val)));
 }
 
 function safeGetItem(key: string): string | null {
