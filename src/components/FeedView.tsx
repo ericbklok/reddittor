@@ -749,18 +749,6 @@ export function FeedView({
           >
             ☰
           </button>
-          <button
-            type="button"
-            class="rd-btn sm ghost"
-            onClick={() => {
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-              setShowQuickPill(false);
-            }}
-            aria-label="Scroll to top"
-            title="Back to top"
-          >
-            ↑ Top
-          </button>
         </div>
       )}
     </section>
