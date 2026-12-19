@@ -1264,13 +1264,47 @@ export const APP_STYLES = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 12px;
+  padding: 6px 10px;
   background: var(--bg-elevated);
   border-top: 1px solid var(--border);
-  color: var(--op-text);
-  text-decoration: none;
   font-size: 12.5px;
   font-weight: 600;
+}
+.rd-embed-footer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--op-text);
+  text-decoration: none;
+}
+.rd-embed-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.rd-autoplay-pill {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  border-radius: 6px;
+  padding: 2px 6px;
+  height: 22px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.rd-autoplay-pill.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .rd-embed-domain {
   color: var(--text-muted);
@@ -1284,7 +1318,7 @@ export const APP_STYLES = `
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   padding: 8px 10px;
   width: 100%;
   border-radius: 12px;
@@ -1300,10 +1334,10 @@ export const APP_STYLES = `
   border-radius: 10px;
 }
 .rd-ext-thumb-wrap {
-  width: 64px;
-  height: 64px;
+  width: 88px;
+  height: 88px;
   flex-shrink: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: #08090c;
   overflow: hidden;
   display: flex;

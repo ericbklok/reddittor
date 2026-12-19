@@ -27,11 +27,13 @@ export interface ThreadViewProps {
   post: Post | null;
   hideAutoMod: boolean;
   muteAll: boolean;
+  autoPlayVideos: boolean;
   showVideoTimeline: boolean;
   offlineMode: boolean;
   offlineCacheMaxMB: number;
   isSaved: boolean;
   onToggleMuteAll: () => void;
+  onToggleAutoPlay: () => void;
   onToggleSavePost: (post: Post) => void;
   onNavigateSubreddit: (subreddit: string) => void;
   onOpenPostLink: (ref: RedditPostLinkRef) => void;
@@ -54,11 +56,13 @@ export function ThreadView({
   post,
   hideAutoMod,
   muteAll,
+  autoPlayVideos,
   showVideoTimeline,
   offlineMode,
   offlineCacheMaxMB,
   isSaved,
   onToggleMuteAll,
+  onToggleAutoPlay,
   onToggleSavePost,
   onNavigateSubreddit,
   onOpenPostLink,
@@ -525,6 +529,8 @@ export function ThreadView({
                       post={activePost}
                       muteAll={muteAll}
                       onToggleMuteAll={onToggleMuteAll}
+                      onToggleAutoPlay={onToggleAutoPlay}
+                      autoPlayOnScroll={autoPlayVideos}
                       showTimeline={showVideoTimeline}
                       inThread
                     />
@@ -537,6 +543,10 @@ export function ThreadView({
                       post={activePost}
                       inThread
                       offlineMode={offlineMode}
+                      autoPlayOnScroll={autoPlayVideos}
+                      muteAll={muteAll}
+                      onToggleMuteAll={onToggleMuteAll}
+                      onToggleAutoPlay={onToggleAutoPlay}
                     />
                   );
                 }

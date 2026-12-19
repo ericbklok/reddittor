@@ -171,3 +171,22 @@ export function formatDisplayDomain(rawUrl: string, fallbackDomain?: string): st
     return fallbackDomain || rawUrl;
   }
 }
+
+/**
+ * Append provider-specific mute query parameter so iOS Safari permits inline iframe autoplay.
+ */
+export function buildEmbedPlaybackUrl(embed: ExternalVideoEmbed, muted: boolean): string {
+  try {
+    const u = new URL(embed.embedUrl);
+    if (embed.provider === 'YouTube') {
+      u.searchParams.set('mute', muted ? '1' : '0');
+    } else if (embed.provider === 'Vimeo' || embed.provider === 'Streamable') {
+      u.searchParams.set('muted', muted ? '1' : '0');
+    } else if (embed.provider === 'Twitch') {
+      u.searchParams.set('muted', muted ? 'true' : 'false');
+    }
+    return u.toString();
+  } catch {
+    return embed.embedUrl;
+  }
+}

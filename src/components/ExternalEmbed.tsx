@@ -1,6 +1,6 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Post } from '../types';
-import { formatDisplayDomain, type ExternalVideoEmbed } from '../utils/embeds';
+import { buildEmbedPlaybackUrl, formatDisplayDomain, type ExternalVideoEmbed } from '../utils/embeds';
 import { OfflineImg } from './OfflineImg';
 
 export interface ExternalEmbedProps {
@@ -8,33 +8,83 @@ export interface ExternalEmbedProps {
   post: Post;
   inThread?: boolean;
   offlineMode?: boolean;
+  autoPlayOnScroll?: boolean;
+  muteAll?: boolean;
+  onToggleMuteAll?: () => void;
+  onToggleAutoPlay?: () => void;
 }
 
 /**
- * Lightweight tap-to-play facade for external videos (YouTube, Vimeo, Streamable, Twitch).
- * Renders a crisp thumbnail with a play button (zero iframe scroll jank), and swaps in-place
- * to an inline embedded player when the user taps Play.
+ * Embedded external video player (YouTube, Vimeo, Streamable, Twitch) with scroll autoplay
+ * (muted on iOS Safari so browser autoplay succeeds) and global Mute + Autoplay toggles.
  */
 export function ExternalEmbed({
   embed,
   post,
   inThread = false,
   offlineMode = false,
+  autoPlayOnScroll = true,
+  muteAll = false,
+  onToggleMuteAll,
+  onToggleAutoPlay,
 }: ExternalEmbedProps) {
-  const [playing, setPlaying] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [playing, setPlaying] = useState(Boolean(inThread && autoPlayOnScroll));
+  const [autoStarted, setAutoStarted] = useState(Boolean(inThread && autoPlayOnScroll));
   const posterUrl = post.mediaUrls[0] || post.thumbnailUrl || embed.thumbnailUrl;
   const domain = formatDisplayDomain(embed.originalUrl, post.domain);
+
+  useEffect(() => {
+    if (!autoPlayOnScroll) {
+      if (autoStarted) {
+        setPlaying(false);
+        setAutoStarted(false);
+      }
+      return;
+    }
+
+    if (inThread) {
+      setPlaying(true);
+      setAutoStarted(true);
+      return;
+    }
+
+    const el = stageRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+          setPlaying(true);
+          setAutoStarted(true);
+        } else if (!entry.isIntersecting || entry.intersectionRatio < 0.2) {
+          setPlaying(false);
+          setAutoStarted(false);
+        }
+      },
+      { threshold: [0, 0.2, 0.6] }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [autoPlayOnScroll, inThread]);
+
+  // iOS Safari requires muted=1 for autoplay without a user gesture; manual taps honor global muteAll
+  const iframeSrc = buildEmbedPlaybackUrl(embed, autoStarted ? true : muteAll);
 
   return (
     <div
       class={`rd-embed-shell${inThread ? ' in-thread' : ''}`}
       onClick={(e) => e.stopPropagation()}
     >
-      <div class={`rd-embed-stage${embed.isVertical ? ' is-vertical' : ''}`}>
+      <div ref={stageRef} class={`rd-embed-stage${embed.isVertical ? ' is-vertical' : ''}`}>
         {playing ? (
           <iframe
+            key={iframeSrc}
             class="rd-embed-iframe"
-            src={embed.embedUrl}
+            src={iframeSrc}
             title={post.title}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
             allowFullScreen
@@ -46,6 +96,7 @@ export function ExternalEmbed({
             class="rd-embed-facade"
             onClick={(e) => {
               e.stopPropagation();
+              setAutoStarted(false);
               setPlaying(true);
             }}
             aria-label={`Play ${embed.provider} video inline`}
@@ -67,16 +118,51 @@ export function ExternalEmbed({
         )}
       </div>
 
-      <a
-        class="rd-embed-footer"
-        href={embed.originalUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span class="rd-embed-domain">{domain}</span>
-        <span>Open {embed.provider} ↗</span>
-      </a>
+      <div class="rd-embed-footer" onClick={(e) => e.stopPropagation()}>
+        <a
+          class="rd-embed-footer-link"
+          href={embed.originalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span class="rd-embed-domain">{domain}</span>
+          <span>Open ↗</span>
+        </a>
+        <div class="rd-embed-actions">
+          {onToggleMuteAll && (
+            <button
+              type="button"
+              class="rd-timeline-play"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleMuteAll();
+              }}
+              title={muteAll ? 'All videos muted (tap to unmute)' : 'Tap to mute all videos'}
+              aria-label={muteAll ? 'Unmute all videos' : 'Mute all videos'}
+            >
+              {muteAll ? '🔇' : '🔊'}
+            </button>
+          )}
+          {onToggleAutoPlay && (
+            <button
+              type="button"
+              class={`rd-autoplay-pill${autoPlayOnScroll ? ' active' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleAutoPlay();
+              }}
+              title={
+                autoPlayOnScroll
+                  ? 'Autoplay ON globally (tap to disable)'
+                  : 'Autoplay OFF globally (tap to enable)'
+              }
+              aria-label={autoPlayOnScroll ? 'Disable video autoplay globally' : 'Enable video autoplay globally'}
+            >
+              Auto
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -88,7 +174,7 @@ export interface ExternalLinkCardProps {
 }
 
 /**
- * Rich external link preview card (thumbnail + domain + tap to open external site).
+ * Rich external link preview card (crisp 88x88 thumbnail on left + domain + tap to open external site).
  */
 export function ExternalLinkCard({
   post,

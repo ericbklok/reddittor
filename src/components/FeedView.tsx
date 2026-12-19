@@ -46,6 +46,7 @@ export interface FeedViewProps {
   onOpenJumpBar: () => void;
   onToggleFollowCurrentSub: () => void;
   onToggleMuteAll: () => void;
+  onToggleAutoPlay: () => void;
   onToggleHideRead: () => void;
   onDisableOfflineMode: () => void;
   onCancelDownload: () => void;
@@ -117,6 +118,7 @@ export function FeedView({
   onOpenJumpBar,
   onToggleFollowCurrentSub,
   onToggleMuteAll,
+  onToggleAutoPlay,
   onToggleHideRead,
   onDisableOfflineMode,
   onCancelDownload,
@@ -629,6 +631,7 @@ export function FeedView({
                       post={post}
                       muteAll={muteAll}
                       onToggleMuteAll={onToggleMuteAll}
+                      onToggleAutoPlay={onToggleAutoPlay}
                       autoPlayOnScroll={autoPlayVideos}
                       showTimeline={showVideoTimeline}
                     />
@@ -639,6 +642,10 @@ export function FeedView({
                       embed={externalEmbed}
                       post={post}
                       offlineMode={offlineMode || isBrowserOffline}
+                      autoPlayOnScroll={autoPlayVideos}
+                      muteAll={muteAll}
+                      onToggleMuteAll={onToggleMuteAll}
+                      onToggleAutoPlay={onToggleAutoPlay}
                     />
                   )}
 

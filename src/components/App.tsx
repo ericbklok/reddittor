@@ -486,6 +486,10 @@ export function App({ onViewOriginalReddit }: AppProps) {
     handleUpdatePrefs({ ...prefs, muteAll: !prefs.muteAll });
   };
 
+  const handleToggleAutoPlay = () => {
+    handleUpdatePrefs({ ...prefs, autoPlayVideos: !prefs.autoPlayVideos });
+  };
+
   const handleResizerPointerDown = (e: PointerEvent) => {
     const target = e.currentTarget as HTMLElement | null;
     if (!target || !mainRef.current) return;
@@ -642,6 +646,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
           onOpenJumpBar={() => setJumpBarOpen(true)}
           onToggleFollowCurrentSub={handleToggleFollowCurrentSub}
           onToggleMuteAll={handleToggleMuteAll}
+          onToggleAutoPlay={handleToggleAutoPlay}
           onToggleHideRead={() => setHideRead((v) => !v)}
           onDisableOfflineMode={() => handleUpdatePrefs({ ...prefs, offlineMode: false })}
           onCancelDownload={handleCancelDownload}
@@ -673,11 +678,13 @@ export function App({ onViewOriginalReddit }: AppProps) {
           post={selectedPost}
           hideAutoMod={prefs.hideAutoMod}
           muteAll={prefs.muteAll}
+          autoPlayVideos={prefs.autoPlayVideos}
           showVideoTimeline={prefs.showVideoTimeline}
           offlineMode={effectiveOffline}
           offlineCacheMaxMB={prefs.offlineCacheMaxMB}
           isSaved={Boolean(selectedPost && savedPostIds.has(selectedPost.id))}
           onToggleMuteAll={handleToggleMuteAll}
+          onToggleAutoPlay={handleToggleAutoPlay}
           onToggleSavePost={handleToggleSavePost}
           onNavigateSubreddit={(sub) => navigateToFeed(sub)}
           onOpenPostLink={handleOpenPostLink}

@@ -17,6 +17,7 @@ export interface MediaPlayerProps {
   post: Post;
   muteAll: boolean;
   onToggleMuteAll?: () => void;
+  onToggleAutoPlay?: () => void;
   autoPlayOnScroll?: boolean;
   showTimeline?: boolean;
   inThread?: boolean;
@@ -34,6 +35,7 @@ export function MediaPlayer({
   post,
   muteAll,
   onToggleMuteAll,
+  onToggleAutoPlay,
   autoPlayOnScroll = true,
   showTimeline = true,
   inThread = false,
@@ -340,6 +342,28 @@ export function MediaPlayer({
           {post.videoUrl && <source src={post.videoUrl} type="video/mp4" />}
         </video>
 
+        {!showTimeline && !showControls && onToggleAutoPlay && (
+          <button
+            type="button"
+            class="rd-media-expand-btn"
+            style={`right: ${isGif ? 48 : 88}px; font-size: 11px; font-weight: 700;${
+              autoPlayOnScroll ? ' border-color: var(--accent); color: var(--accent);' : ' opacity: 0.72;'
+            }`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleAutoPlay();
+            }}
+            title={
+              autoPlayOnScroll
+                ? 'Autoplay ON globally (tap to disable)'
+                : 'Autoplay OFF globally (tap to enable)'
+            }
+            aria-label={autoPlayOnScroll ? 'Disable video autoplay globally' : 'Enable video autoplay globally'}
+          >
+            Auto
+          </button>
+        )}
+
         {!isGif && !showTimeline && !showControls && (
           <button
             type="button"
@@ -403,6 +427,24 @@ export function MediaPlayer({
               aria-label={effectiveMuted ? 'Unmute video' : 'Mute video'}
             >
               {effectiveMuted ? '🔇' : '🔊'}
+            </button>
+          )}
+          {onToggleAutoPlay && (
+            <button
+              type="button"
+              class={`rd-autoplay-pill${autoPlayOnScroll ? ' active' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleAutoPlay();
+              }}
+              title={
+                autoPlayOnScroll
+                  ? 'Autoplay ON globally (tap to disable)'
+                  : 'Autoplay OFF globally (tap to enable)'
+              }
+              aria-label={autoPlayOnScroll ? 'Disable video autoplay globally' : 'Enable video autoplay globally'}
+            >
+              Auto
             </button>
           )}
         </div>
