@@ -80,7 +80,10 @@ export function CommentItem({
                 type="button"
                 class="rd-btn sm"
                 disabled={loadingStubIds.has(stub.id)}
-                onClick={() => onLoadMoreStub(stub)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onLoadMoreStub(stub);
+                }}
               >
                 {loadingStubIds.has(stub.id) ? 'Loading…' : stub.label}
               </button>

@@ -366,7 +366,11 @@ function parseSingleCommentElement(commentEl: Element, opAuthor?: string): Comme
   };
 }
 
-function extractMoreStubs(root: ParentNode): MoreCommentsStub[] {
+function extractMoreStubs(
+  root: ParentNode,
+  postPermalink?: string,
+  linkId?: string
+): MoreCommentsStub[] {
   const stubs: MoreCommentsStub[] = [];
   const partials = root.querySelectorAll('faceplate-partial[src*="more-comments"]');
   let idx = 0;
@@ -384,6 +388,8 @@ function extractMoreStubs(root: ParentNode): MoreCommentsStub[] {
       label: label.length > 60 ? 'Load more replies' : label,
       depth,
       parentId,
+      postPermalink,
+      linkId,
     });
   }
   return stubs;
@@ -393,7 +399,12 @@ function extractMoreStubs(root: ParentNode): MoreCommentsStub[] {
  * Parse a forest of `<shreddit-comment>` elements from a document or partial.
  * Supports both nested `<shreddit-comment>` DOM hierarchy and flat `parentid` linking.
  */
-export function parseCommentsFromDocument(doc: Document, opAuthor?: string): {
+export function parseCommentsFromDocument(
+  doc: Document,
+  opAuthor?: string,
+  postPermalink?: string,
+  linkId?: string
+): {
   comments: CommentNode[];
   topLevelMoreStubs: MoreCommentsStub[];
 } {
@@ -426,7 +437,7 @@ export function parseCommentsFromDocument(doc: Document, opAuthor?: string): {
   }
 
   // Attach "load more comments" stubs to their owning comment or to top-level
-  const allStubs = extractMoreStubs(doc);
+  const allStubs = extractMoreStubs(doc, postPermalink, linkId);
   const topLevelMoreStubs: MoreCommentsStub[] = [];
   for (const stub of allStubs) {
     if (stub.parentId && nodeMap.has(stub.parentId)) {
@@ -446,7 +457,12 @@ export function parseThreadFromDocument(doc: Document, fallbackPost?: Post): Thr
   const postEl = doc.querySelector('shreddit-post');
   const parsedPost = postEl ? parsePostElement(postEl) : null;
   const post = parsedPost ?? fallbackPost ?? null;
-  const { comments, topLevelMoreStubs } = parseCommentsFromDocument(doc, post?.author);
+  const { comments, topLevelMoreStubs } = parseCommentsFromDocument(
+    doc,
+    post?.author,
+    post?.permalink,
+    post?.id
+  );
   return { post, comments, topLevelMoreStubs };
 }
 

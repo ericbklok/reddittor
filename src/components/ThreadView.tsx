@@ -247,12 +247,20 @@ export function ThreadView({
     }
   };
 
+  const [stubNotice, setStubNotice] = useState<string | null>(null);
+
   const handleLoadMoreStub = async (stub: MoreCommentsStub) => {
+    setStubNotice(null);
     setLoadingStubIds((prev) => new Set(prev).add(stub.id));
     try {
-      const { comments: fetched, moreStubs } = await fetchMoreComments(stub, opAuthor, undefined, true);
+      const { comments: fetched, moreStubs, errorNote } = await fetchMoreComments(
+        stub,
+        opAuthor,
+        undefined,
+        true
+      );
       if (fetched.length === 0 && moreStubs.length === 0) {
-        // Keep stub retryable if Reddit returned empty (e.g. transient rate limit)
+        if (errorNote) setStubNotice(errorNote);
         return;
       }
       if (!stub.parentId) {
@@ -265,7 +273,7 @@ export function ThreadView({
         setComments((prev) => spliceMoreComments(prev, stub.id, fetched, stub.parentId, moreStubs));
       }
     } catch {
-      // Silently keep stub so user can retry
+      setStubNotice('Could not load more replies — tap again to retry.');
     } finally {
       setLoadingStubIds((prev) => {
         const next = new Set(prev);
@@ -667,6 +675,12 @@ export function ThreadView({
               {autoLoadingMore && (
                 <div class="rd-load-more" style="color: var(--text-muted); font-size: 12.5px;">
                   Loading all comments… ({loadedCommentCount} loaded)
+                </div>
+              )}
+
+              {stubNotice && (
+                <div class="rd-load-more" style="color: var(--nsfw); font-size: 12.5px;">
+                  {stubNotice}
                 </div>
               )}
 

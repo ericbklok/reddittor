@@ -361,7 +361,12 @@ export async function fetchThread(
       try {
         const partialUrl = `/svc/shreddit/comments/r/${encodeURIComponent(sub)}/t3_${encodeURIComponent(postId)}?sort=${encodeURIComponent(sort)}`;
         const { doc: partialDoc } = await fetchHtmlDocument(partialUrl, signal);
-        const partialComments = parseCommentsFromDocument(partialDoc, parsed.post?.author ?? post.author);
+        const partialComments = parseCommentsFromDocument(
+          partialDoc,
+          parsed.post?.author ?? post.author,
+          parsed.post?.permalink ?? post.permalink,
+          parsed.post?.id ?? post.id
+        );
         return {
           post: parsed.post ?? post,
           comments: partialComments.comments,
@@ -500,33 +505,41 @@ export async function fetchMoreComments(
   opAuthor?: string,
   signal?: AbortSignal,
   allowDirectFallback = true
-): Promise<{ comments: CommentNode[]; moreStubs: MoreCommentsStub[] }> {
+): Promise<{ comments: CommentNode[]; moreStubs: MoreCommentsStub[]; errorNote?: string }> {
   const sort = stub.sort || 'best';
 
-  // Case A: Any NESTED reply stub ("Load X more replies" or "Continue this thread →")
-  // Fetching the parent comment's canonical JSON permalink returns ALL nested replies up to 10 levels deep in 1 request!
-  if (stub.src === '/api/morechildren.json' && stub.parentId && allowDirectFallback && !isJsonRateLimited()) {
-    const subtree = await fetchCommentSubtreeById(
-      stub.postPermalink,
-      stub.linkId,
-      stub.parentId,
-      sort,
-      signal
-    );
-    if (subtree && subtree.comments.length > 0) {
-      const parentNode = findCommentById(subtree.comments, stub.parentId) ?? subtree.comments[0];
-      const children = rebaseCommentDepths(parentNode.children, stub.depth);
-      // Filter out any self-referential continue stub so we don't loop infinitely
-      const nextStubs = parentNode.moreStubs.filter(
-        (s) => s.id !== stub.id && !(s.parentId === stub.parentId && (!s.childrenIds || s.childrenIds.length === 0))
+  // Case A: "Continue this thread →" stub at deep nesting (childrenIds is EMPTY, parentId is set)
+  // Only run parent-subtree fetch when childrenIds is empty; otherwise parent.json just returns
+  // already-loaded siblings and never fetches the missing childrenIds!
+  if (
+    stub.src === '/api/morechildren.json' &&
+    (!stub.childrenIds || stub.childrenIds.length === 0) &&
+    stub.parentId
+  ) {
+    if (allowDirectFallback && !isJsonRateLimited()) {
+      const subtree = await fetchCommentSubtreeById(
+        stub.postPermalink,
+        stub.linkId,
+        stub.parentId,
+        sort,
+        signal
       );
-      if (children.length > 0) {
+      if (subtree && subtree.comments.length > 0) {
+        const parentNode = findCommentById(subtree.comments, stub.parentId) ?? subtree.comments[0];
+        const children = rebaseCommentDepths(parentNode.children, stub.depth);
+        const nextStubs = parentNode.moreStubs.filter(
+          (s) => s.id !== stub.id && !(s.parentId === stub.parentId && (!s.childrenIds || s.childrenIds.length === 0))
+        );
         return { comments: children, moreStubs: nextStubs };
       }
+      if (isJsonRateLimited()) {
+        return { comments: [], moreStubs: [], errorNote: 'Reddit rate-limited — try again in a few seconds' };
+      }
     }
+    return { comments: [], moreStubs: [] };
   }
 
-  // Case B: Reddit JSON more-children stub with explicit childrenIds (top-level or fallback)
+  // Case B: Reddit JSON more-children stub with explicit missing childrenIds
   if (stub.childrenIds && stub.childrenIds.length > 0) {
     // Tier 1: Try /api/morechildren.json with a 50-ID batch (1 single HTTP request)
     if (stub.linkId && !isJsonRateLimited()) {
@@ -562,7 +575,7 @@ export async function fetchMoreComments(
       }
     }
 
-    // Tier 2 (Manual click fallback): Fetch up to 5 comment subtrees sequentially via canonical permalink JSON
+    // Tier 2 (Manual click fallback): Fetch the ACTUAL missing child IDs directly via canonical permalink JSON
     if (allowDirectFallback && (stub.postPermalink || stub.linkId) && !isJsonRateLimited()) {
       const directBatch = stub.childrenIds.slice(0, 5);
       const remainingIds = stub.childrenIds.slice(5);
@@ -578,8 +591,14 @@ export async function fetchMoreComments(
           signal
         );
         if (!subtree) continue;
-        comments.push(...rebaseCommentDepths(subtree.comments, stub.depth));
-        moreStubs.push(...subtree.topLevelMoreStubs);
+        // Extract the requested comment node (not the whole ancestor chain if Reddit included context)
+        const targetId = cid.startsWith('t1_') ? cid : `t1_${cid}`;
+        const exactNode = findCommentById(subtree.comments, targetId);
+        if (exactNode) {
+          comments.push(...rebaseCommentDepths([exactNode], stub.depth));
+        } else if (subtree.comments.length > 0) {
+          comments.push(...rebaseCommentDepths(subtree.comments, stub.depth));
+        }
       }
       if (remainingIds.length > 0) {
         moreStubs.unshift({
@@ -594,22 +613,74 @@ export async function fetchMoreComments(
           sort,
         });
       }
-      if (comments.length > 0 || remainingIds.length > 0) {
+      if (comments.length > 0) {
         return { comments, moreStubs };
       }
     }
 
-    return { comments: [], moreStubs: [] };
+    return {
+      comments: [],
+      moreStubs: [],
+      errorNote: isJsonRateLimited()
+        ? 'Reddit rate-limited — try again in a few seconds'
+        : 'Could not load these replies from Reddit',
+    };
   }
 
   if (stub.src === '/api/morechildren.json') {
     return { comments: [], moreStubs: [] };
   }
 
-  // Tier 3: Legacy Shreddit HTML partial fallback
-  const { doc } = await fetchHtmlDocument(stub.src, signal);
-  const { comments, topLevelMoreStubs } = parseCommentsFromDocument(doc, opAuthor);
-  return { comments, moreStubs: topLevelMoreStubs };
+  // Tier 3: Shreddit HTML partial (/svc/shreddit/more-comments/...) with partial Accept header
+  try {
+    const res = await fetch(toAbsoluteUrl(stub.src), {
+      method: 'GET',
+      credentials: 'include',
+      headers: {
+        Accept: 'text/vnd.reddit.partial+html, text/html, application/xhtml+xml, */*;q=0.8',
+      },
+      signal,
+    });
+    if (res.ok) {
+      const html = await res.text();
+      const doc = parseHtml(html);
+      const { comments, topLevelMoreStubs } = parseCommentsFromDocument(doc, opAuthor);
+      if (comments.length > 0) {
+        return {
+          comments: rebaseCommentDepths(comments, stub.depth),
+          moreStubs: topLevelMoreStubs,
+        };
+      }
+    }
+  } catch (err) {
+    if (signal?.aborted) throw err;
+  }
+
+  // Fallback for Shreddit HTML stubs if the partial returned empty: try parent JSON subtree
+  if (allowDirectFallback && stub.parentId && (stub.postPermalink || stub.linkId) && !isJsonRateLimited()) {
+    const subtree = await fetchCommentSubtreeById(
+      stub.postPermalink,
+      stub.linkId,
+      stub.parentId,
+      sort,
+      signal
+    );
+    if (subtree && subtree.comments.length > 0) {
+      const parentNode = findCommentById(subtree.comments, stub.parentId) ?? subtree.comments[0];
+      const children = rebaseCommentDepths(parentNode.children, stub.depth);
+      if (children.length > 0) {
+        return { comments: children, moreStubs: parentNode.moreStubs };
+      }
+    }
+  }
+
+  return {
+    comments: [],
+    moreStubs: [],
+    errorNote: isJsonRateLimited()
+      ? 'Reddit rate-limited — try again in a few seconds'
+      : 'Could not load more replies',
+  };
 }
 
 /**
