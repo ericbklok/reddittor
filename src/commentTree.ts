@@ -131,9 +131,44 @@ export function findNextMoreStub(
   return null;
 }
 
+function mergeCommentLists(existing: CommentNode[], incoming: CommentNode[]): CommentNode[] {
+  const incomingById = new Map<string, CommentNode>();
+  for (const inc of incoming) {
+    incomingById.set(inc.id, inc);
+  }
+
+  const seenIds = new Set<string>();
+  const merged = existing.map((node) => {
+    seenIds.add(node.id);
+    const inc = incomingById.get(node.id);
+    if (!inc) return node;
+    // Merge deeper replies & stubs from the freshly fetched subtree into the existing node
+    const mergedChildren = inc.children.length > 0 ? mergeCommentLists(node.children, inc.children) : node.children;
+    const existingStubIds = new Set(node.moreStubs.map((s) => s.id));
+    const mergedStubs = [
+      ...node.moreStubs,
+      ...inc.moreStubs.filter((s) => !existingStubIds.has(s.id)),
+    ];
+    return {
+      ...node,
+      children: mergedChildren,
+      moreStubs: mergedStubs,
+    };
+  });
+
+  for (const inc of incoming) {
+    if (!seenIds.has(inc.id)) {
+      seenIds.add(inc.id);
+      merged.push(inc);
+    }
+  }
+
+  return merged;
+}
+
 /**
  * Splice newly fetched comments (from a "more comments" stub) into the tree
- * under `parentId`, deduplicating by comment id.
+ * under `parentId`, recursively merging nested replies so no child replies are lost.
  */
 export function spliceMoreComments(
   nodes: CommentNode[],
@@ -142,29 +177,20 @@ export function spliceMoreComments(
   parentId?: string,
   replacementStubs: MoreCommentsStub[] = []
 ): CommentNode[] {
-  const existingIds = new Set<string>();
-  const collectIds = (list: CommentNode[]) => {
-    for (const c of list) {
-      existingIds.add(c.id);
-      collectIds(c.children);
-    }
-  };
-  collectIds(nodes);
-
-  const uniqueNew = newComments.filter((c) => !existingIds.has(c.id));
-
   if (!parentId) {
-    return [...nodes, ...uniqueNew];
+    return mergeCommentLists(nodes, newComments);
   }
 
   const insertIntoParent = (list: CommentNode[]): CommentNode[] =>
     list.map((node) => {
       if (node.id === parentId) {
         const remaining = node.moreStubs.filter((s) => s.id !== stubId);
+        const existingStubIds = new Set(remaining.map((s) => s.id));
+        const extraStubs = replacementStubs.filter((s) => !existingStubIds.has(s.id));
         return {
           ...node,
-          children: [...node.children, ...uniqueNew],
-          moreStubs: [...remaining, ...replacementStubs],
+          children: mergeCommentLists(node.children, newComments),
+          moreStubs: [...remaining, ...extraStubs],
         };
       }
       if (node.children.length > 0) {

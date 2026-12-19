@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { spliceMoreComments } from '../src/commentTree';
 import { parseJsonThreadResponse, parseMoreChildrenJson } from '../src/jsonParser';
 
 describe('JSON thread & nested comment parsing', () => {
@@ -167,5 +168,100 @@ describe('JSON thread & nested comment parsing', () => {
     expect(parsed.comments[0].children).toHaveLength(1);
     expect(parsed.comments[0].children[0].id).toBe('t1_m2');
     expect(parsed.comments[0].children[0].depth).toBe(1);
+  });
+
+  it('recursively merges newly loaded nested replies into existing child nodes', () => {
+    const existing = [
+      {
+        id: 't1_parent',
+        author: 'alice',
+        score: 10,
+        depth: 0,
+        bodyHtml: '<p>Parent</p>',
+        bodyText: 'Parent',
+        isOP: false,
+        isDeleted: false,
+        isStickied: false,
+        children: [
+          {
+            id: 't1_child1',
+            parentId: 't1_parent',
+            author: 'bob',
+            score: 5,
+            depth: 1,
+            bodyHtml: '<p>Child 1</p>',
+            bodyText: 'Child 1',
+            isOP: false,
+            isDeleted: false,
+            isStickied: false,
+            children: [],
+            moreStubs: [],
+          },
+        ],
+        moreStubs: [
+          {
+            id: 'stub_1',
+            src: '/api/morechildren.json',
+            label: 'Load 2 more comments',
+            depth: 1,
+            parentId: 't1_parent',
+          },
+        ],
+      },
+    ];
+
+    const incoming = [
+      {
+        id: 't1_child1',
+        parentId: 't1_parent',
+        author: 'bob',
+        score: 5,
+        depth: 1,
+        bodyHtml: '<p>Child 1</p>',
+        bodyText: 'Child 1',
+        isOP: false,
+        isDeleted: false,
+        isStickied: false,
+        children: [
+          {
+            id: 't1_grandchild',
+            parentId: 't1_child1',
+            author: 'carol',
+            score: 3,
+            depth: 2,
+            bodyHtml: '<p>Deep reply</p>',
+            bodyText: 'Deep reply',
+            isOP: false,
+            isDeleted: false,
+            isStickied: false,
+            children: [],
+            moreStubs: [],
+          },
+        ],
+        moreStubs: [],
+      },
+      {
+        id: 't1_child2',
+        parentId: 't1_parent',
+        author: 'dave',
+        score: 2,
+        depth: 1,
+        bodyHtml: '<p>Child 2</p>',
+        bodyText: 'Child 2',
+        isOP: false,
+        isDeleted: false,
+        isStickied: false,
+        children: [],
+        moreStubs: [],
+      },
+    ];
+
+    const merged = spliceMoreComments(existing, 'stub_1', incoming, 't1_parent');
+    expect(merged[0].moreStubs).toHaveLength(0);
+    expect(merged[0].children).toHaveLength(2);
+    expect(merged[0].children[0].id).toBe('t1_child1');
+    expect(merged[0].children[0].children).toHaveLength(1);
+    expect(merged[0].children[0].children[0].id).toBe('t1_grandchild');
+    expect(merged[0].children[1].id).toBe('t1_child2');
   });
 });

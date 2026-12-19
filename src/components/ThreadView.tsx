@@ -250,7 +250,11 @@ export function ThreadView({
   const handleLoadMoreStub = async (stub: MoreCommentsStub) => {
     setLoadingStubIds((prev) => new Set(prev).add(stub.id));
     try {
-      const { comments: fetched, moreStubs } = await fetchMoreComments(stub, opAuthor);
+      const { comments: fetched, moreStubs } = await fetchMoreComments(stub, opAuthor, undefined, true);
+      if (fetched.length === 0 && moreStubs.length === 0) {
+        // Keep stub retryable if Reddit returned empty (e.g. transient rate limit)
+        return;
+      }
       if (!stub.parentId) {
         setComments((prev) => spliceMoreComments(prev, stub.id, fetched, undefined));
         setTopLevelMoreStubs((prev) => [
