@@ -9,24 +9,6 @@ function stripRedditAppBanner(): void {
   document.querySelectorAll('meta[name="apple-itunes-app"]').forEach((el) => el.remove());
 }
 
-// Run immediately at document-start so Safari never renders the top "Open in Reddit App" Smart App Banner
-stripRedditAppBanner();
-if (typeof MutationObserver !== 'undefined' && document.documentElement) {
-  const headObserver = new MutationObserver(() => {
-    stripRedditAppBanner();
-  });
-  headObserver.observe(document.documentElement, { childList: true, subtree: true });
-  const stopObserving = () => {
-    stripRedditAppBanner();
-    headObserver.disconnect();
-  };
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', stopObserving, { once: true });
-  } else {
-    window.setTimeout(stopObserving, 1000);
-  }
-}
-
 function ensureEdgeToEdgeViewport(): void {
   stripRedditAppBanner();
   const head = document.head || document.documentElement;
@@ -52,6 +34,25 @@ function ensureEdgeToEdgeViewport(): void {
         ? `${cleaned}, viewport-fit=cover`
         : 'width=device-width, initial-scale=1, viewport-fit=cover'
     );
+  }
+}
+
+// Run immediately at document-start so Safari parses viewport-fit=cover before first paint
+// and never renders the "Open in Reddit App" Smart App Banner.
+ensureEdgeToEdgeViewport();
+if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+  const headObserver = new MutationObserver(() => {
+    ensureEdgeToEdgeViewport();
+  });
+  headObserver.observe(document.documentElement, { childList: true, subtree: true });
+  const stopObserving = () => {
+    ensureEdgeToEdgeViewport();
+    headObserver.disconnect();
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', stopObserving, { once: true });
+  } else {
+    window.setTimeout(stopObserving, 1500);
   }
 }
 
@@ -94,9 +95,11 @@ function mountReddittor(): void {
     if (active) {
       ensureEdgeToEdgeViewport();
       // Keep <body> rendered (never display:none) so iOS Safari draws edge-to-edge into
-      // the Dynamic Island / notch area and collapses its toolbar on native window scroll.
+      // the Dynamic Island / notch area. When split-pane mode is active (data-rd-split-lock),
+      // lock html/body overflow so outer window rubber-banding never steals touches from inner panes.
       hideStyleEl.textContent =
         `html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; min-height: 100% !important; height: auto !important; overflow-y: visible !important; position: static !important; } ` +
+        `html[data-rd-split-lock="1"], html[data-rd-split-lock="1"] body { height: 100% !important; overflow: hidden !important; overscroll-behavior: none !important; } ` +
         `body > *:not(#${HOST_ID}) { display: none !important; }`;
       host.style.cssText =
         'display:block;position:relative;width:100%;min-height:100dvh;z-index:2147483647;';

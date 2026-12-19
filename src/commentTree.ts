@@ -106,6 +106,31 @@ export function filterAutoMod(nodes: CommentNode[], hideAutoMod: boolean): Comme
   );
 }
 
+import type { MoreCommentsStub } from './types';
+
+/**
+ * Find the next pending MoreCommentsStub (prioritizing top-level stubs first, then nested).
+ */
+export function findNextMoreStub(
+  nodes: CommentNode[],
+  topLevelMoreStubs: MoreCommentsStub[]
+): MoreCommentsStub | null {
+  if (topLevelMoreStubs.length > 0) {
+    return topLevelMoreStubs[0];
+  }
+  const queue: CommentNode[] = [...nodes];
+  while (queue.length > 0) {
+    const node = queue.shift()!;
+    if (node.moreStubs.length > 0) {
+      return node.moreStubs[0];
+    }
+    for (const child of node.children) {
+      queue.push(child);
+    }
+  }
+  return null;
+}
+
 /**
  * Splice newly fetched comments (from a "more comments" stub) into the tree
  * under `parentId`, deduplicating by comment id.
@@ -114,7 +139,8 @@ export function spliceMoreComments(
   nodes: CommentNode[],
   stubId: string,
   newComments: CommentNode[],
-  parentId?: string
+  parentId?: string,
+  replacementStubs: MoreCommentsStub[] = []
 ): CommentNode[] {
   const existingIds = new Set<string>();
   const collectIds = (list: CommentNode[]) => {
@@ -134,10 +160,11 @@ export function spliceMoreComments(
   const insertIntoParent = (list: CommentNode[]): CommentNode[] =>
     list.map((node) => {
       if (node.id === parentId) {
+        const remaining = node.moreStubs.filter((s) => s.id !== stubId);
         return {
           ...node,
           children: [...node.children, ...uniqueNew],
-          moreStubs: node.moreStubs.filter((s) => s.id !== stubId),
+          moreStubs: [...remaining, ...replacementStubs],
         };
       }
       if (node.children.length > 0) {

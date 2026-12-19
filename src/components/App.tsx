@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { fetchFeedPage, searchPosts, type FeedTarget } from '../fetcher';
+import { fetchFeedPage, prefetchThread, searchPosts, type FeedTarget } from '../fetcher';
 import {
   clearOfflineCache,
   enforceCacheLimit,
@@ -458,6 +458,23 @@ export function App({ onViewOriginalReddit }: AppProps) {
     setSelectedPost(currentFeed.posts[0]);
   }, [feedKey, currentFeed.posts.length, Boolean(selectedPost)]);
 
+  // Prefetch the next 2 posts' threads ahead in memory so switching posts opens comments instantly
+  useEffect(() => {
+    if (effectiveOffline || currentFeed.posts.length === 0) return;
+    const idx = selectedPost
+      ? currentFeed.posts.findIndex((p) => p.id === selectedPost.id)
+      : -1;
+    const start = idx >= 0 ? idx + 1 : 0;
+    const toPrefetch = currentFeed.posts.slice(start, start + 2);
+    if (toPrefetch.length === 0) return;
+    const timer = window.setTimeout(() => {
+      for (const nextPost of toPrefetch) {
+        prefetchThread(nextPost, 'best');
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [selectedPost?.id, feedKey, currentFeed.posts.length, effectiveOffline]);
+
   const handleSelectPost = (post: Post) => {
     closedThreadForKeyRef.current = null;
     setSelectedPost(post);
@@ -533,24 +550,36 @@ export function App({ onViewOriginalReddit }: AppProps) {
 
   const resolvedTheme = resolveTheme(prefs.theme);
 
-  // Sync Safari's status bar / notch / Dynamic Island color with the active theme
+  // Lock outer html/body scroll when split-pane mode is active so iOS Safari outer rubber-band
+  // never steals touch gestures from inner feed/thread scroll containers.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (selectedPost) {
+      root.setAttribute('data-rd-split-lock', '1');
+    } else {
+      root.removeAttribute('data-rd-split-lock');
+    }
+    return () => root.removeAttribute('data-rd-split-lock');
+  }, [Boolean(selectedPost)]);
+
+  // Sync Safari's status bar / notch / Dynamic Island color with the active theme's top header
   useEffect(() => {
     const palette: Record<
       Exclude<UserPreferences['theme'], 'auto'>,
       { themeColor: string; pageBg: string; scheme: 'light' | 'dark' }
     > = {
-      dark: { themeColor: '#0f1115', pageBg: '#0f1115', scheme: 'dark' },
+      dark: { themeColor: '#171a21', pageBg: '#0f1115', scheme: 'dark' },
       light: { themeColor: '#ffffff', pageBg: '#f4f5f7', scheme: 'light' },
-      amoled: { themeColor: '#000000', pageBg: '#000000', scheme: 'dark' },
-      polished3d: { themeColor: '#0a0d14', pageBg: '#0a0d14', scheme: 'dark' },
+      amoled: { themeColor: '#0a0a0c', pageBg: '#000000', scheme: 'dark' },
+      polished3d: { themeColor: '#141925', pageBg: '#0a0d14', scheme: 'dark' },
       cartoon: { themeColor: '#ffe699', pageBg: '#fff5d6', scheme: 'light' },
-      synthwave: { themeColor: '#0d071c', pageBg: '#0d071c', scheme: 'dark' },
+      synthwave: { themeColor: '#180d33', pageBg: '#0d071c', scheme: 'dark' },
       paper: { themeColor: '#f8f2e4', pageBg: '#efe7d6', scheme: 'light' },
-      ocean3d: { themeColor: '#061523', pageBg: '#061523', scheme: 'dark' },
+      ocean3d: { themeColor: '#0b2033', pageBg: '#061523', scheme: 'dark' },
     };
     const { themeColor, pageBg, scheme } = palette[resolvedTheme] ?? palette.dark;
 
-    document.documentElement.style.backgroundColor = pageBg;
+    document.documentElement.style.backgroundColor = themeColor;
     document.documentElement.style.colorScheme = scheme;
     if (document.body) {
       document.body.style.backgroundColor = pageBg;

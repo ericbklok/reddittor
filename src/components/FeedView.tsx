@@ -136,7 +136,6 @@ export function FeedView({
 
   const [showSearchBar, setShowSearchBar] = useState(Boolean(searchQuery));
   const [searchDraft, setSearchDraft] = useState(searchQuery);
-  const [toolbarHidden, setToolbarHidden] = useState(false);
   const [showQuickPill, setShowQuickPill] = useState(false);
   const showSearchBarRef = useRef(showSearchBar);
   showSearchBarRef.current = showSearchBar;
@@ -155,33 +154,23 @@ export function FeedView({
   useEffect(() => {
     setSearchDraft(searchQuery);
     if (!searchQuery) setShowSearchBar(false);
-    setToolbarHidden(false);
     setShowQuickPill(false);
     scrollDirRef.current = { lastY: isSplitPaneScroll ? (scrollRef.current?.scrollTop ?? 0) : window.scrollY, accum: 0 };
   }, [searchQuery, feedKey]);
 
-  useEffect(() => {
-    if (showSearchBar) {
-      setToolbarHidden(false);
-    }
-  }, [showSearchBar]);
-
   const updateToolbarVisibility = () => {
+    // In split-pane mode, header stays naturally in-flow inside .rd-scroll — zero re-renders on scroll!
+    if (isSplitPaneScroll) return;
     if (showSearchBarRef.current) {
-      setToolbarHidden(false);
       return;
     }
-    const el = scrollRef.current;
-    const currentY = isSplitPaneScroll ? (el?.scrollTop ?? 0) : window.scrollY;
-    const maxY = isSplitPaneScroll
-      ? Math.max(0, (el?.scrollHeight ?? 0) - (el?.clientHeight ?? 0))
-      : Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const currentY = window.scrollY;
+    const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
 
     const state = scrollDirRef.current;
     if (currentY <= 120) {
       state.lastY = Math.max(0, currentY);
       state.accum = 0;
-      setToolbarHidden(false);
       setShowQuickPill(false);
       return;
     }
@@ -202,17 +191,33 @@ export function FeedView({
     }
 
     if (state.accum >= 18) {
-      setToolbarHidden(true);
       setShowQuickPill(false);
       state.accum = 0;
     } else if (state.accum <= -14) {
-      setToolbarHidden(false);
-      if (!isSplitPaneScroll && currentY > 220) {
+      if (currentY > 220) {
         setShowQuickPill(true);
       }
       state.accum = 0;
     }
   };
+
+  // Preload upcoming post images into browser cache so scrolling feels instant
+  const preloadedImgsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (offlineMode || isBrowserOffline || posts.length === 0) return;
+    const seen = preloadedImgsRef.current;
+    let queued = 0;
+    for (const p of posts) {
+      const url = p.mediaUrls[0] || p.videoPosterUrl;
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = url;
+      queued += 1;
+      if (queued >= 12) break;
+    }
+  }, [posts.length, feedKey, offlineMode, isBrowserOffline]);
 
   const recordScrollPosition = () => {
     notifyScrollActivity();
@@ -285,7 +290,6 @@ export function FeedView({
         window.scrollTo(0, saved.scrollTop);
         scrollDirRef.current = { lastY: saved.scrollTop, accum: 0 };
       }
-      setToolbarHidden(false);
       setShowQuickPill(false);
     });
   };
@@ -302,7 +306,6 @@ export function FeedView({
   useEffect(() => {
     if (lastModeRef.current === isSplitPaneScroll) return;
     lastModeRef.current = isSplitPaneScroll;
-    setToolbarHidden(false);
     setShowQuickPill(false);
     if (posts.length > 0) {
       restoreSavedPosition();
@@ -322,7 +325,7 @@ export function FeedView({
           loadMoreRef.current();
         }
       },
-      { root, rootMargin: '400px 0px' }
+      { root, rootMargin: '1600px 0px' }
     );
 
     observer.observe(sentinel);
@@ -348,9 +351,7 @@ export function FeedView({
   return (
     <section class="rd-feed-pane" aria-label="Post Feed">
       <div class="rd-scroll" ref={scrollRef} onScroll={handleScroll}>
-        <div
-          class={`rd-feed-sticky-top${isSplitPaneScroll && toolbarHidden ? ' hidden' : ''}`}
-        >
+        <div class="rd-feed-sticky-top">
           <header class="rd-header">
             <button type="button" class="rd-btn ghost" onClick={onOpenSidebar} aria-label="Open Subreddits">
               ☰

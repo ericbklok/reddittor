@@ -354,22 +354,12 @@ export const APP_STYLES = `
 }
 
 .rd-thread-header-wrap {
-  display: grid;
-  grid-template-rows: 1fr;
-  transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
   flex-shrink: 0;
   z-index: 15;
 }
 
 .rd-thread-header-inner {
-  overflow: hidden;
   min-height: 0;
-}
-
-.rd-thread-header-wrap.hidden {
-  grid-template-rows: 0fr;
-  opacity: 0;
-  pointer-events: none;
 }
 
 .rd-main:not(.has-thread) .rd-feed-inner {
@@ -411,15 +401,6 @@ export const APP_STYLES = `
 .rd-app.has-thread .rd-main {
   height: 100%;
   overflow: hidden;
-}
-.rd-app.has-thread .rd-feed-sticky-top {
-  position: sticky;
-  top: 0;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.rd-app.has-thread .rd-feed-sticky-top.hidden {
-  transform: translateY(-100%);
-  pointer-events: none;
 }
 .rd-app.has-thread .rd-thread-pane {
   flex: 1;
@@ -772,11 +753,11 @@ export const APP_STYLES = `
   color: var(--accent);
 }
 
-/* Feed scroll list */
+/* Feed & thread scroll containers */
 .rd-scroll {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow-y: scroll;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   touch-action: pan-y;

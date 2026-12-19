@@ -1,5 +1,5 @@
 import { sanitizeRedditHtml } from './sanitize';
-import type { CommentNode, FeedPage, Post, ThreadData } from './types';
+import type { CommentNode, CommentSort, FeedPage, MoreCommentsStub, Post, ThreadData } from './types';
 
 interface RedditJsonThing<T = Record<string, unknown>> {
   kind?: string;
@@ -328,90 +328,208 @@ export function parseJsonFeedListing(
   };
 }
 
+function parseJsonCommentNode(
+  d: Record<string, unknown>,
+  depth: number,
+  opAuthor?: string,
+  linkId?: string,
+  sort?: CommentSort
+): CommentNode | null {
+  const id = asString(d.name) || (asString(d.id) ? `t1_${asString(d.id)}` : '');
+  if (!id) return null;
+
+  const author = asString(d.author) || '[deleted]';
+  const rawBodyText = asString(d.body) || '';
+  const isDeleted =
+    author === '[deleted]' || rawBodyText === '[deleted]' || rawBodyText === '[removed]';
+  const rawHtml = asString(d.body_html);
+  let bodyHtml = rawHtml
+    ? sanitizeRedditHtml(rawHtml)
+    : rawBodyText
+    ? `<p>${rawBodyText.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`
+    : '<p><em>[deleted]</em></p>';
+
+  // Attach inline comment images/GIFs from Reddit's comment media_metadata
+  const commentMediaMeta = d.media_metadata as Record<string, MediaMetaEntry> | undefined;
+  if (commentMediaMeta && typeof commentMediaMeta === 'object') {
+    const extraImgs: string[] = [];
+    for (const entry of Object.values(commentMediaMeta)) {
+      const imgUrl = pickBestGalleryImageUrl(entry);
+      if (imgUrl && !bodyHtml.includes(imgUrl)) {
+        const safeAttr = imgUrl.replace(/"/g, '&quot;');
+        extraImgs.push(`<img class="rd-inline-img" src="${safeAttr}" loading="lazy" alt="Comment image" />`);
+      }
+    }
+    if (extraImgs.length > 0) {
+      bodyHtml = `${bodyHtml}<div class="rd-inline-img-list">${extraImgs.join('')}</div>`;
+    }
+  }
+
+  const createdUtc = asNumber(d.created_utc);
+  const createdTimestamp = createdUtc ? new Date(createdUtc * 1000).toISOString() : undefined;
+  const isOP =
+    Boolean(d.is_submitter) ||
+    (Boolean(opAuthor) && opAuthor !== '[deleted]' && author.toLowerCase() === opAuthor!.toLowerCase());
+
+  const repliesObj = d.replies as RedditJsonListing | string | undefined;
+  const replyChildren =
+    repliesObj && typeof repliesObj === 'object' ? repliesObj.data?.children : undefined;
+  const nested = parseJsonCommentListing(replyChildren, depth + 1, opAuthor, linkId, sort);
+
+  return {
+    id,
+    parentId: asString(d.parent_id),
+    author,
+    score: asNumber(d.score) ?? asNumber(d.ups),
+    createdTimestamp,
+    permalink: asString(d.permalink),
+    depth,
+    bodyHtml,
+    bodyText: rawBodyText,
+    isOP,
+    isDeleted,
+    isStickied: Boolean(d.stickied),
+    children: nested.comments,
+    moreStubs: nested.moreStubs,
+  };
+}
+
+function parseJsonMoreStub(
+  d: Record<string, unknown>,
+  depth: number,
+  linkId?: string,
+  sort?: CommentSort
+): MoreCommentsStub | null {
+  const rawChildren = d.children;
+  const childrenIds = Array.isArray(rawChildren)
+    ? rawChildren.filter((x): x is string => typeof x === 'string' && x.length > 0)
+    : [];
+  if (childrenIds.length === 0 || !linkId) return null;
+
+  const count = asNumber(d.count) ?? childrenIds.length;
+  const displayCount = Math.max(count, childrenIds.length);
+  const rawParent = asString(d.parent_id);
+  const parentId = rawParent && rawParent.startsWith('t1_') ? rawParent : undefined;
+  const stubId = asString(d.name) || asString(d.id) || `more_${depth}_${childrenIds[0]}`;
+
+  return {
+    id: stubId,
+    src: '/api/morechildren.json',
+    label: `Load ${displayCount} more ${displayCount === 1 ? 'comment' : 'comments'}`,
+    depth,
+    parentId,
+    linkId,
+    childrenIds,
+    sort,
+  };
+}
+
 function parseJsonCommentListing(
   children: Array<RedditJsonThing> | undefined,
   depth: number,
-  opAuthor?: string
-): CommentNode[] {
-  if (!Array.isArray(children)) return [];
-  const nodes: CommentNode[] = [];
+  opAuthor?: string,
+  linkId?: string,
+  sort?: CommentSort
+): { comments: CommentNode[]; moreStubs: MoreCommentsStub[] } {
+  if (!Array.isArray(children)) return { comments: [], moreStubs: [] };
+  const comments: CommentNode[] = [];
+  const moreStubs: MoreCommentsStub[] = [];
 
   for (const thing of children) {
-    if (thing.kind !== 't1' || !thing.data) continue;
-    const d = thing.data;
-    const id = asString(d.name) || (asString(d.id) ? `t1_${asString(d.id)}` : '');
-    if (!id) continue;
-
-    const author = asString(d.author) || '[deleted]';
-    const rawBodyText = asString(d.body) || '';
-    const isDeleted =
-      author === '[deleted]' || rawBodyText === '[deleted]' || rawBodyText === '[removed]';
-    const rawHtml = asString(d.body_html);
-    let bodyHtml = rawHtml
-      ? sanitizeRedditHtml(rawHtml)
-      : rawBodyText
-      ? `<p>${rawBodyText.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`
-      : '<p><em>[deleted]</em></p>';
-
-    // Attach inline comment images/GIFs from Reddit's comment media_metadata
-    const commentMediaMeta = d.media_metadata as Record<string, MediaMetaEntry> | undefined;
-    if (commentMediaMeta && typeof commentMediaMeta === 'object') {
-      const extraImgs: string[] = [];
-      for (const entry of Object.values(commentMediaMeta)) {
-        const imgUrl = pickBestGalleryImageUrl(entry);
-        if (imgUrl && !bodyHtml.includes(imgUrl)) {
-          const safeAttr = imgUrl.replace(/"/g, '&quot;');
-          extraImgs.push(`<img class="rd-inline-img" src="${safeAttr}" loading="lazy" alt="Comment image" />`);
-        }
-      }
-      if (extraImgs.length > 0) {
-        bodyHtml = `${bodyHtml}<div class="rd-inline-img-list">${extraImgs.join('')}</div>`;
-      }
+    if (!thing.data) continue;
+    if (thing.kind === 't1') {
+      const node = parseJsonCommentNode(thing.data, depth, opAuthor, linkId, sort);
+      if (node) comments.push(node);
+    } else if (thing.kind === 'more') {
+      const stub = parseJsonMoreStub(thing.data, depth, linkId, sort);
+      if (stub) moreStubs.push(stub);
     }
-
-    const createdUtc = asNumber(d.created_utc);
-    const createdTimestamp = createdUtc ? new Date(createdUtc * 1000).toISOString() : undefined;
-    const isOP =
-      Boolean(d.is_submitter) ||
-      (Boolean(opAuthor) && opAuthor !== '[deleted]' && author.toLowerCase() === opAuthor!.toLowerCase());
-
-    const repliesObj = d.replies as RedditJsonListing | string | undefined;
-    const replyChildren =
-      repliesObj && typeof repliesObj === 'object' ? repliesObj.data?.children : undefined;
-
-    nodes.push({
-      id,
-      parentId: asString(d.parent_id),
-      author,
-      score: asNumber(d.score) ?? asNumber(d.ups),
-      createdTimestamp,
-      permalink: asString(d.permalink),
-      depth,
-      bodyHtml,
-      bodyText: rawBodyText,
-      isOP,
-      isDeleted,
-      isStickied: Boolean(d.stickied),
-      children: parseJsonCommentListing(replyChildren, depth + 1, opAuthor),
-      moreStubs: [],
-    });
   }
 
-  return nodes;
+  return { comments, moreStubs };
 }
 
-export function parseJsonThreadResponse(json: unknown, fallbackPost?: Post): ThreadData | null {
+export function parseMoreChildrenJson(
+  json: unknown,
+  baseDepth: number,
+  opAuthor?: string,
+  linkId?: string,
+  sort?: CommentSort
+): { comments: CommentNode[]; moreStubs: MoreCommentsStub[] } {
+  const wrapper = json as { json?: { data?: { things?: RedditJsonThing[] } } } | null;
+  const things = wrapper?.json?.data?.things;
+  if (!Array.isArray(things) || things.length === 0) {
+    return { comments: [], moreStubs: [] };
+  }
+
+  const byId = new Map<string, CommentNode>();
+  const orderedNodes: CommentNode[] = [];
+  const rawStubs: MoreCommentsStub[] = [];
+
+  for (const thing of things) {
+    if (!thing.data) continue;
+    if (thing.kind === 't1') {
+      const rawDepth = asNumber(thing.data.depth);
+      const depth = rawDepth !== null ? rawDepth : baseDepth;
+      const node = parseJsonCommentNode(thing.data, depth, opAuthor, linkId, sort);
+      if (node && !byId.has(node.id)) {
+        byId.set(node.id, node);
+        orderedNodes.push(node);
+      }
+    } else if (thing.kind === 'more') {
+      const rawDepth = asNumber(thing.data.depth);
+      const depth = rawDepth !== null ? rawDepth : baseDepth;
+      const stub = parseJsonMoreStub(thing.data, depth, linkId, sort);
+      if (stub) rawStubs.push(stub);
+    }
+  }
+
+  const roots: CommentNode[] = [];
+  for (const node of orderedNodes) {
+    if (node.parentId && byId.has(node.parentId)) {
+      const parent = byId.get(node.parentId)!;
+      node.depth = parent.depth + 1;
+      parent.children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+
+  const unattachedStubs: MoreCommentsStub[] = [];
+  for (const stub of rawStubs) {
+    if (stub.parentId && byId.has(stub.parentId)) {
+      byId.get(stub.parentId)!.moreStubs.push(stub);
+    } else {
+      unattachedStubs.push(stub);
+    }
+  }
+
+  return { comments: roots, moreStubs: unattachedStubs };
+}
+
+export function parseJsonThreadResponse(
+  json: unknown,
+  fallbackPost?: Post,
+  sort: CommentSort = 'best'
+): ThreadData | null {
   if (!Array.isArray(json) || json.length < 2) return null;
   const postListing = json[0] as RedditJsonListing | undefined;
   const commentsListing = json[1] as RedditJsonListing | undefined;
 
   const firstPostData = postListing?.data?.children?.[0]?.data;
   const post = (firstPostData ? parseJsonPost(firstPostData) : null) ?? fallbackPost ?? null;
-  const comments = parseJsonCommentListing(commentsListing?.data?.children, 0, post?.author);
+  const linkId = post?.id;
+  const parsed = parseJsonCommentListing(
+    commentsListing?.data?.children,
+    0,
+    post?.author,
+    linkId,
+    sort
+  );
 
   return {
     post,
-    comments,
-    topLevelMoreStubs: [],
+    comments: parsed.comments,
+    topLevelMoreStubs: parsed.moreStubs,
   };
 }

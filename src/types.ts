@@ -57,10 +57,13 @@ export interface Post {
 
 export interface MoreCommentsStub {
   id: string;
-  src: string; // e.g. "/svc/shreddit/more-comments/..."
+  src: string; // e.g. "/svc/shreddit/more-comments/..." or "/api/morechildren.json"
   label: string;
   depth: number;
   parentId?: string;
+  linkId?: string;
+  childrenIds?: string[];
+  sort?: CommentSort;
 }
 
 export interface CommentNode {

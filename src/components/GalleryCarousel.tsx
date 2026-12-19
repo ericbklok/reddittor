@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { useDoubleTapGuard } from '../utils/touch';
 import { OfflineImg } from './OfflineImg';
 
@@ -33,6 +33,20 @@ export function GalleryCarousel({
   const suppressClickUntilRef = useRef(0);
 
   const visibleImages = images.filter((u) => !rejectedUrls.has(u));
+  const safeIndex = visibleImages.length > 0 ? Math.max(0, Math.min(visibleImages.length - 1, index)) : 0;
+
+  // Preload the next 2 slides so swiping feels instantaneous
+  useEffect(() => {
+    if (offlineMode || visibleImages.length <= 1) return;
+    for (let offset = 1; offset <= 2; offset++) {
+      const nextUrl = visibleImages[safeIndex + offset];
+      if (nextUrl) {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = nextUrl;
+      }
+    }
+  }, [safeIndex, visibleImages.length, offlineMode]);
 
   const imgDoubleTap = useDoubleTapGuard(() => {
     if (Date.now() < suppressClickUntilRef.current) return;
@@ -40,7 +54,6 @@ export function GalleryCarousel({
   });
 
   if (visibleImages.length === 0) return null;
-  const safeIndex = Math.max(0, Math.min(visibleImages.length - 1, index));
 
   const rejectImage = (url: string) => {
     setRejectedUrls((prev) => {

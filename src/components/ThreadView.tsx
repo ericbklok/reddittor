@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   countOPComments,
+  countTotalComments,
   filterAutoMod,
   filterTreeBySearch,
   filterTreeForOP,
+  findNextMoreStub,
   spliceMoreComments,
 } from '../commentTree';
 import { fetchMoreComments, fetchThread } from '../fetcher';
@@ -42,6 +44,8 @@ const COMMENT_SORTS: Array<{ value: CommentSort; label: string }> = [
   { value: 'controversial', label: 'Controversial' },
 ];
 
+const MAX_AUTO_MORE_BATCHES = 12;
+
 export function ThreadView({
   post,
   hideAutoMod,
@@ -63,6 +67,7 @@ export function ThreadView({
   const [topLevelMoreStubs, setTopLevelMoreStubs] = useState<MoreCommentsStub[]>([]);
   const [sort, setSort] = useState<CommentSort>('best');
   const [loading, setLoading] = useState(false);
+  const [autoLoadingMore, setAutoLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Comment navigation state
@@ -75,8 +80,6 @@ export function ThreadView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; locked?: 'h' | 'v' } | null>(null);
   const [dragX, setDragX] = useState(0);
-  const [headerHidden, setHeaderHidden] = useState(false);
-  const scrollDirRef = useRef<{ lastY: number; accum: number }>({ lastY: 0, accum: 0 });
 
   useEffect(() => {
     setFullPost(post);
@@ -84,8 +87,7 @@ export function ThreadView({
     setShowSearch(false);
     setSearchQuery('');
     setCollapsedIds(new Set());
-    setHeaderHidden(false);
-    scrollDirRef.current = { lastY: 0, accum: 0 };
+    setAutoLoadingMore(false);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
 
     if (!post) {
@@ -122,13 +124,72 @@ export function ThreadView({
       try {
         const data = await fetchThread(post, sort, controller.signal);
         if (controller.signal.aborted) return;
-        setFullPost(data.post ?? post);
-        setComments(data.comments);
-        setTopLevelMoreStubs(data.topLevelMoreStubs);
-        // Passively cache thread for offline reading
+        const resolvedPost = data.post ?? post;
+        let currentComments = data.comments;
+        let currentTopStubs = data.topLevelMoreStubs;
+        setFullPost(resolvedPost);
+        setComments(currentComments);
+        setTopLevelMoreStubs(currentTopStubs);
+        setLoading(false);
+
+        // Passively cache initial thread for offline reading
         void saveThreadToCache(post.id, sort, data, offlineCacheMaxMB).then(() => {
           onCacheUpdated();
         });
+
+        // Automatically expand remaining "more comments" stubs in background batches
+        let nextStub = findNextMoreStub(currentComments, currentTopStubs);
+        if (nextStub && !controller.signal.aborted) {
+          setAutoLoadingMore(true);
+          let batches = 0;
+          const attemptedStubIds = new Set<string>();
+          while (nextStub && batches < MAX_AUTO_MORE_BATCHES && !controller.signal.aborted) {
+            if (attemptedStubIds.has(nextStub.id)) break;
+            attemptedStubIds.add(nextStub.id);
+            batches += 1;
+            try {
+              const { comments: fetched, moreStubs } = await fetchMoreComments(
+                nextStub,
+                resolvedPost.author,
+                controller.signal
+              );
+              if (controller.signal.aborted) break;
+              if (!nextStub.parentId) {
+                currentComments = spliceMoreComments(currentComments, nextStub.id, fetched, undefined);
+                currentTopStubs = [
+                  ...moreStubs.filter((s) => !s.parentId),
+                  ...currentTopStubs.filter((s) => s.id !== nextStub!.id),
+                ];
+              } else {
+                currentComments = spliceMoreComments(
+                  currentComments,
+                  nextStub.id,
+                  fetched,
+                  nextStub.parentId,
+                  moreStubs
+                );
+              }
+              setComments(currentComments);
+              setTopLevelMoreStubs(currentTopStubs);
+            } catch {
+              // Stop auto-expanding on network/rate-limit error; manual buttons remain
+              break;
+            }
+            nextStub = findNextMoreStub(currentComments, currentTopStubs);
+            if (nextStub && !controller.signal.aborted) {
+              await new Promise((r) => window.setTimeout(r, 120));
+            }
+          }
+          if (!controller.signal.aborted) {
+            setAutoLoadingMore(false);
+            void saveThreadToCache(
+              post.id,
+              sort,
+              { post: resolvedPost, comments: currentComments, topLevelMoreStubs: currentTopStubs },
+              offlineCacheMaxMB
+            ).then(() => onCacheUpdated());
+          }
+        }
       } catch (err: unknown) {
         if (controller.signal.aborted) return;
         // Fallback to cached thread if network failed
@@ -141,8 +202,7 @@ export function ThreadView({
         } else {
           setError(err instanceof Error ? err.message : 'Failed to load comments.');
         }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        setLoading(false);
       }
     };
 
@@ -153,6 +213,7 @@ export function ThreadView({
   const opAuthor = fullPost?.author ?? post?.author;
 
   const opCount = useMemo(() => countOPComments(comments, opAuthor), [comments, opAuthor]);
+  const loadedCommentCount = useMemo(() => countTotalComments(comments), [comments]);
 
   const visibleComments = useMemo(() => {
     let list = filterAutoMod(comments, hideAutoMod);
@@ -189,12 +250,14 @@ export function ThreadView({
     setLoadingStubIds((prev) => new Set(prev).add(stub.id));
     try {
       const { comments: fetched, moreStubs } = await fetchMoreComments(stub, opAuthor);
-      setComments((prev) => spliceMoreComments(prev, stub.id, fetched, stub.parentId));
       if (!stub.parentId) {
+        setComments((prev) => spliceMoreComments(prev, stub.id, fetched, undefined));
         setTopLevelMoreStubs((prev) => [
+          ...moreStubs.filter((s) => !s.parentId),
           ...prev.filter((s) => s.id !== stub.id),
-          ...moreStubs,
         ]);
+      } else {
+        setComments((prev) => spliceMoreComments(prev, stub.id, fetched, stub.parentId, moreStubs));
       }
     } catch {
       // Silently keep stub so user can retry
@@ -324,40 +387,6 @@ export function ThreadView({
 
   const handleThreadScroll = () => {
     notifyScrollActivity();
-    const el = scrollRef.current;
-    if (!el) return;
-    const currentY = el.scrollTop;
-    const maxY = Math.max(0, el.scrollHeight - el.clientHeight);
-    const state = scrollDirRef.current;
-
-    if (currentY <= 36) {
-      state.lastY = Math.max(0, currentY);
-      state.accum = 0;
-      setHeaderHidden(false);
-      return;
-    }
-    if (maxY > 0 && currentY >= maxY - 2) {
-      state.lastY = currentY;
-      return;
-    }
-
-    const delta = currentY - state.lastY;
-    state.lastY = currentY;
-    if (delta === 0) return;
-
-    if ((delta > 0 && state.accum < 0) || (delta < 0 && state.accum > 0)) {
-      state.accum = delta;
-    } else {
-      state.accum += delta;
-    }
-
-    if (state.accum >= 18 && currentY > 72) {
-      setHeaderHidden(true);
-      state.accum = 0;
-    } else if (state.accum <= -14) {
-      setHeaderHidden(false);
-      state.accum = 0;
-    }
   };
 
   return (
@@ -378,7 +407,7 @@ export function ThreadView({
         </div>
       ) : (
         <>
-          <div class={`rd-thread-header-wrap${headerHidden ? ' hidden' : ''}`}>
+          <div class="rd-thread-header-wrap">
             <div class="rd-thread-header-inner">
               <header class="rd-header">
                 <button type="button" class="rd-btn sm" onClick={onClose} aria-label="Back to feed">
@@ -630,7 +659,13 @@ export function ThreadView({
                 />
               ))}
 
-              {!opOnly && !searchQuery && topLevelMoreStubs.length > 0 && (
+              {autoLoadingMore && (
+                <div class="rd-load-more" style="color: var(--text-muted); font-size: 12.5px;">
+                  Loading all comments… ({loadedCommentCount} loaded)
+                </div>
+              )}
+
+              {!autoLoadingMore && !opOnly && !searchQuery && topLevelMoreStubs.length > 0 && (
                 <div class="rd-load-more" style="flex-direction: column; align-items: center; gap: 8px;">
                   {topLevelMoreStubs.map((stub) => (
                     <button

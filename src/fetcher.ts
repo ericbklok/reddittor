@@ -1,4 +1,4 @@
-import { parseJsonFeedListing, parseJsonThreadResponse } from './jsonParser';
+import { parseJsonFeedListing, parseJsonThreadResponse, parseMoreChildrenJson } from './jsonParser';
 import {
   findFeedPartialUrls,
   parseCommentsFromDocument,
@@ -7,6 +7,34 @@ import {
   parseThreadFromDocument,
 } from './parser';
 import type { CommentNode, CommentSort, FeedPage, FeedSort, MoreCommentsStub, Post, ThreadData } from './types';
+
+const THREAD_CACHE_TTL_MS = 3 * 60 * 1000;
+const THREAD_CACHE_MAX = 24;
+const threadMemoryCache = new Map<string, { data: ThreadData; fetchedAt: number }>();
+const inflightThreadPrefetches = new Set<string>();
+
+function threadCacheKey(postId: string, sort: CommentSort): string {
+  return `${postId}::${sort}`;
+}
+
+export function getCachedThreadMemory(postId: string, sort: CommentSort): ThreadData | null {
+  const entry = threadMemoryCache.get(threadCacheKey(postId, sort));
+  if (!entry) return null;
+  if (Date.now() - entry.fetchedAt > THREAD_CACHE_TTL_MS) {
+    threadMemoryCache.delete(threadCacheKey(postId, sort));
+    return null;
+  }
+  return entry.data;
+}
+
+function putCachedThreadMemory(postId: string, sort: CommentSort, data: ThreadData): void {
+  const key = threadCacheKey(postId, sort);
+  if (threadMemoryCache.size >= THREAD_CACHE_MAX && !threadMemoryCache.has(key)) {
+    const oldestKey = threadMemoryCache.keys().next().value;
+    if (oldestKey) threadMemoryCache.delete(oldestKey);
+  }
+  threadMemoryCache.set(key, { data, fetchedAt: Date.now() });
+}
 
 export class FetchError extends Error {
   readonly status?: number;
@@ -126,7 +154,7 @@ export function buildThreadCommentsUrl(post: Post, sort: CommentSort): string {
 
 function buildJsonThreadUrl(post: Post, sort: CommentSort): string {
   const clean = (post.permalink.startsWith('/') ? post.permalink : `/${post.permalink}`).replace(/\/+$/, '');
-  return `${clean}.json?raw_json=1&limit=200&sort=${encodeURIComponent(sort)}`;
+  return `${clean}.json?raw_json=1&limit=500&depth=10&showmore=1&sort=${encodeURIComponent(sort)}`;
 }
 
 function toAbsoluteUrl(url: string): string {
@@ -291,16 +319,20 @@ export async function fetchThread(
   sort: CommentSort = 'best',
   signal?: AbortSignal
 ): Promise<ThreadData> {
-  // Tier 1: Same-origin Reddit JSON thread + full nested comment tree
+  const cached = getCachedThreadMemory(post.id, sort);
+  if (cached) return cached;
+
+  // Tier 1: Same-origin Reddit JSON thread + full nested comment tree (up to 500 + more stubs)
   const jsonRes = await fetchJsonSafe(buildJsonThreadUrl(post, sort), signal);
   if (jsonRes.ok && jsonRes.data) {
-    const parsedJson = parseJsonThreadResponse(jsonRes.data, post);
+    const parsedJson = parseJsonThreadResponse(jsonRes.data, post, sort);
     if (
       parsedJson &&
       (parsedJson.comments.length > 0 ||
         (parsedJson.post?.commentCount ?? post.commentCount ?? 1) === 0 ||
         Boolean(parsedJson.post && post.title === 'Loading post…'))
     ) {
+      putCachedThreadMemory(post.id, sort, parsedJson);
       return parsedJson;
     }
   }
@@ -318,18 +350,45 @@ export async function fetchThread(
         const partialUrl = `/svc/shreddit/comments/r/${encodeURIComponent(sub)}/t3_${encodeURIComponent(postId)}?sort=${encodeURIComponent(sort)}`;
         const { doc: partialDoc } = await fetchHtmlDocument(partialUrl, signal);
         const partialComments = parseCommentsFromDocument(partialDoc, parsed.post?.author ?? post.author);
-        return {
+        const result: ThreadData = {
           post: parsed.post ?? post,
           comments: partialComments.comments,
           topLevelMoreStubs: partialComments.topLevelMoreStubs,
         };
+        putCachedThreadMemory(post.id, sort, result);
+        return result;
       } catch {
         // Return whatever we already parsed
       }
     }
   }
 
+  putCachedThreadMemory(post.id, sort, parsed);
   return parsed;
+}
+
+/**
+ * Quietly prefetch a post's thread JSON into memory so tapping it opens comments instantaneously.
+ */
+export function prefetchThread(post: Post, sort: CommentSort = 'best'): void {
+  const key = threadCacheKey(post.id, sort);
+  if (getCachedThreadMemory(post.id, sort) || inflightThreadPrefetches.has(key)) return;
+  inflightThreadPrefetches.add(key);
+  void fetchJsonSafe(buildJsonThreadUrl(post, sort))
+    .then((jsonRes) => {
+      if (jsonRes.ok && jsonRes.data) {
+        const parsed = parseJsonThreadResponse(jsonRes.data, post, sort);
+        if (parsed) {
+          putCachedThreadMemory(post.id, sort, parsed);
+        }
+      }
+    })
+    .catch(() => {
+      // Prefetch is best-effort
+    })
+    .finally(() => {
+      inflightThreadPrefetches.delete(key);
+    });
 }
 
 export async function fetchMoreComments(
@@ -337,6 +396,40 @@ export async function fetchMoreComments(
   opAuthor?: string,
   signal?: AbortSignal
 ): Promise<{ comments: CommentNode[]; moreStubs: MoreCommentsStub[] }> {
+  // Tier 1: Reddit JSON /api/morechildren.json (up to 100 comment IDs per batch)
+  if (stub.childrenIds && stub.childrenIds.length > 0 && stub.linkId) {
+    const batch = stub.childrenIds.slice(0, 100);
+    const remainingIds = stub.childrenIds.slice(100);
+    const params = new URLSearchParams({
+      api_type: 'json',
+      raw_json: '1',
+      limit_children: 'false',
+      link_id: stub.linkId,
+      children: batch.join(','),
+      sort: stub.sort || 'best',
+    });
+    const res = await fetchJsonSafe(`/api/morechildren.json?${params.toString()}`, signal);
+    if (!res.ok || !res.data) {
+      throw new FetchError(`Failed to load more comments (HTTP ${res.status || 'network'})`, res.status);
+    }
+    const parsed = parseMoreChildrenJson(res.data, stub.depth, opAuthor, stub.linkId, stub.sort);
+    const moreStubs = [...parsed.moreStubs];
+    if (remainingIds.length > 0) {
+      moreStubs.unshift({
+        id: `${stub.id}_rem_${remainingIds[0]}`,
+        src: '/api/morechildren.json',
+        label: `Load ${remainingIds.length} more ${remainingIds.length === 1 ? 'comment' : 'comments'}`,
+        depth: stub.depth,
+        parentId: stub.parentId,
+        linkId: stub.linkId,
+        childrenIds: remainingIds,
+        sort: stub.sort,
+      });
+    }
+    return { comments: parsed.comments, moreStubs };
+  }
+
+  // Tier 2: Legacy Shreddit HTML partial fallback
   const { doc } = await fetchHtmlDocument(stub.src, signal);
   const { comments, topLevelMoreStubs } = parseCommentsFromDocument(doc, opAuthor);
   return { comments, moreStubs: topLevelMoreStubs };
