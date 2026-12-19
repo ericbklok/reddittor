@@ -44,7 +44,7 @@ const COMMENT_SORTS: Array<{ value: CommentSort; label: string }> = [
   { value: 'controversial', label: 'Controversial' },
 ];
 
-const MAX_AUTO_MORE_BATCHES = 12;
+const MAX_AUTO_MORE_BATCHES = 2;
 
 export function ThreadView({
   post,
@@ -137,7 +137,7 @@ export function ThreadView({
           onCacheUpdated();
         });
 
-        // Automatically expand remaining "more comments" stubs in background batches
+        // Gently auto-expand up to 2 extra /api/morechildren.json batches without risking 429 rate limits
         let nextStub = findNextMoreStub(currentComments, currentTopStubs);
         if (nextStub && !controller.signal.aborted) {
           setAutoLoadingMore(true);
@@ -151,9 +151,10 @@ export function ThreadView({
               const { comments: fetched, moreStubs } = await fetchMoreComments(
                 nextStub,
                 resolvedPost.author,
-                controller.signal
+                controller.signal,
+                false
               );
-              if (controller.signal.aborted) break;
+              if (controller.signal.aborted || fetched.length === 0) break;
               if (!nextStub.parentId) {
                 currentComments = spliceMoreComments(currentComments, nextStub.id, fetched, undefined);
                 currentTopStubs = [
@@ -177,7 +178,7 @@ export function ThreadView({
             }
             nextStub = findNextMoreStub(currentComments, currentTopStubs);
             if (nextStub && !controller.signal.aborted) {
-              await new Promise((r) => window.setTimeout(r, 120));
+              await new Promise((r) => window.setTimeout(r, 600));
             }
           }
           if (!controller.signal.aborted) {

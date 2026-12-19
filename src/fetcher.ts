@@ -152,9 +152,16 @@ export function buildThreadCommentsUrl(post: Post, sort: CommentSort): string {
   return `${base}${sep}sort=${encodeURIComponent(sort)}`;
 }
 
+let jsonRateLimitUntil = 0;
+
+export function isJsonRateLimited(): boolean {
+  return Date.now() < jsonRateLimitUntil;
+}
+
 function buildJsonThreadUrl(post: Post, sort: CommentSort): string {
-  const clean = (post.permalink.startsWith('/') ? post.permalink : `/${post.permalink}`).replace(/\/+$/, '');
-  return `${clean}.json?raw_json=1&limit=500&depth=10&showmore=1&sort=${encodeURIComponent(sort)}`;
+  const withoutQuery = post.permalink.split(/[?#]/)[0] || post.permalink;
+  const clean = (withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`).replace(/\/+$/, '');
+  return `${clean}.json?raw_json=1&limit=500&depth=10&sort=${encodeURIComponent(sort)}`;
 }
 
 function toAbsoluteUrl(url: string): string {
@@ -174,6 +181,11 @@ async function fetchJsonSafe(
       signal,
     });
     const contentType = res.headers.get('content-type') || '';
+    if (res.status === 429) {
+      const retrySec = Number(res.headers.get('retry-after')) || 30;
+      jsonRateLimitUntil = Date.now() + Math.min(120, Math.max(15, retrySec)) * 1000;
+      return { ok: false, status: 429, contentType };
+    }
     if (!res.ok) return { ok: false, status: res.status, contentType };
     const text = await res.text();
     if (!text.trim().startsWith('{') && !text.trim().startsWith('[')) {
@@ -337,7 +349,7 @@ export async function fetchThread(
     }
   }
 
-  // Tier 2: Shreddit HTML thread + /svc/shreddit/comments partial fallback
+  // Tier 2: Shreddit HTML thread + /svc/shreddit/comments partial fallback (not cached in memory so JSON retries later)
   const url = buildThreadCommentsUrl(post, sort);
   const { doc } = await fetchHtmlDocument(url, signal);
   const parsed = parseThreadFromDocument(doc, post);
@@ -350,20 +362,17 @@ export async function fetchThread(
         const partialUrl = `/svc/shreddit/comments/r/${encodeURIComponent(sub)}/t3_${encodeURIComponent(postId)}?sort=${encodeURIComponent(sort)}`;
         const { doc: partialDoc } = await fetchHtmlDocument(partialUrl, signal);
         const partialComments = parseCommentsFromDocument(partialDoc, parsed.post?.author ?? post.author);
-        const result: ThreadData = {
+        return {
           post: parsed.post ?? post,
           comments: partialComments.comments,
           topLevelMoreStubs: partialComments.topLevelMoreStubs,
         };
-        putCachedThreadMemory(post.id, sort, result);
-        return result;
       } catch {
         // Return whatever we already parsed
       }
     }
   }
 
-  putCachedThreadMemory(post.id, sort, parsed);
   return parsed;
 }
 
@@ -371,6 +380,7 @@ export async function fetchThread(
  * Quietly prefetch a post's thread JSON into memory so tapping it opens comments instantaneously.
  */
 export function prefetchThread(post: Post, sort: CommentSort = 'best'): void {
+  if (isJsonRateLimited()) return;
   const key = threadCacheKey(post.id, sort);
   if (getCachedThreadMemory(post.id, sort) || inflightThreadPrefetches.has(key)) return;
   inflightThreadPrefetches.add(key);
@@ -406,7 +416,8 @@ async function fetchCommentSubtreeById(
   sort: CommentSort,
   signal?: AbortSignal
 ): Promise<ThreadData | null> {
-  const cleanPost = (postPermalink.startsWith('/') ? postPermalink : `/${postPermalink}`).replace(/\/+$/, '');
+  const withoutQuery = postPermalink.split(/[?#]/)[0] || postPermalink;
+  const cleanPost = (withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`).replace(/\/+$/, '');
   const shortId = commentId.replace(/^t1_/i, '');
   const url = `${cleanPost}/${encodeURIComponent(shortId)}.json?raw_json=1&limit=500&depth=10&sort=${encodeURIComponent(sort)}`;
   const res = await fetchJsonSafe(url, signal);
@@ -417,13 +428,14 @@ async function fetchCommentSubtreeById(
 export async function fetchMoreComments(
   stub: MoreCommentsStub,
   opAuthor?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  allowDirectFallback = true
 ): Promise<{ comments: CommentNode[]; moreStubs: MoreCommentsStub[] }> {
   const sort = stub.sort || 'best';
 
   // Case A: "Continue this thread" stub at deep nesting (childrenIds empty, parentId set)
   if (stub.src === '/api/morechildren.json' && (!stub.childrenIds || stub.childrenIds.length === 0)) {
-    if (stub.parentId && stub.postPermalink) {
+    if (allowDirectFallback && stub.parentId && stub.postPermalink) {
       const subtree = await fetchCommentSubtreeById(stub.postPermalink, stub.parentId, sort, signal);
       if (subtree && subtree.comments.length > 0) {
         const parentNode = subtree.comments.find((c) => c.id === stub.parentId) ?? subtree.comments[0];
@@ -436,8 +448,8 @@ export async function fetchMoreComments(
 
   // Case B: Reddit JSON more-children stub with explicit childrenIds
   if (stub.childrenIds && stub.childrenIds.length > 0) {
-    // Tier 1: Try /api/morechildren.json with a 50-ID batch (safer URL length & rate limit)
-    if (stub.linkId) {
+    // Tier 1: Try /api/morechildren.json with a 50-ID batch (1 single HTTP request)
+    if (stub.linkId && !isJsonRateLimited()) {
       const batch = stub.childrenIds.slice(0, 50);
       const remainingIds = stub.childrenIds.slice(50);
       const params = new URLSearchParams({
@@ -478,16 +490,15 @@ export async function fetchMoreComments(
       }
     }
 
-    // Tier 2 (Guaranteed fallback): Fetch comment subtrees directly via native permalink JSON
-    if (stub.postPermalink) {
-      const directBatch = stub.childrenIds.slice(0, 6);
-      const remainingIds = stub.childrenIds.slice(6);
-      const results = await Promise.all(
-        directBatch.map((cid) => fetchCommentSubtreeById(stub.postPermalink!, cid, sort, signal))
-      );
+    // Tier 2 (Manual click fallback only): Fetch up to 3 comment subtrees sequentially via native permalink JSON
+    if (allowDirectFallback && stub.postPermalink && !isJsonRateLimited()) {
+      const directBatch = stub.childrenIds.slice(0, 3);
+      const remainingIds = stub.childrenIds.slice(3);
       const comments: CommentNode[] = [];
       const moreStubs: MoreCommentsStub[] = [];
-      for (const subtree of results) {
+      for (const cid of directBatch) {
+        if (signal?.aborted || isJsonRateLimited()) break;
+        const subtree = await fetchCommentSubtreeById(stub.postPermalink, cid, sort, signal);
         if (!subtree) continue;
         comments.push(...rebaseCommentDepths(subtree.comments, stub.depth));
         moreStubs.push(...subtree.topLevelMoreStubs);
@@ -509,6 +520,8 @@ export async function fetchMoreComments(
         return { comments, moreStubs };
       }
     }
+
+    return { comments: [], moreStubs: [] };
   }
 
   // Tier 3: Legacy Shreddit HTML partial fallback

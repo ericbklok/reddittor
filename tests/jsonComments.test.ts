@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+import { parseJsonThreadResponse, parseMoreChildrenJson } from '../src/jsonParser';
+
+describe('JSON thread & nested comment parsing', () => {
+  it('preserves full multi-level nested replies and more stubs', () => {
+    const sampleResponse = [
+      {
+        kind: 'Listing',
+        data: {
+          children: [
+            {
+              kind: 't3',
+              data: {
+                name: 't3_abc123',
+                title: 'Test Thread',
+                author: 'op_user',
+                subreddit: 'test',
+                permalink: '/r/test/comments/abc123/test_thread/',
+                score: 42,
+                num_comments: 10,
+              },
+            },
+          ],
+        },
+      },
+      {
+        kind: 'Listing',
+        data: {
+          children: [
+            {
+              kind: 't1',
+              data: {
+                name: 't1_c1',
+                parent_id: 't3_abc123',
+                author: 'alice',
+                body: 'Top-level comment',
+                score: 15,
+                replies: {
+                  kind: 'Listing',
+                  data: {
+                    children: [
+                      {
+                        kind: 't1',
+                        data: {
+                          name: 't1_c2',
+                          parent_id: 't1_c1',
+                          author: 'op_user',
+                          is_submitter: true,
+                          body: 'Nested reply depth 1',
+                          score: 8,
+                          replies: {
+                            kind: 'Listing',
+                            data: {
+                              children: [
+                                {
+                                  kind: 't1',
+                                  data: {
+                                    name: 't1_c3',
+                                    parent_id: 't1_c2',
+                                    author: 'bob',
+                                    body: 'Nested reply depth 2',
+                                    score: 3,
+                                    replies: '',
+                                  },
+                                },
+                                {
+                                  kind: 'more',
+                                  data: {
+                                    name: 't1__',
+                                    id: '_',
+                                    parent_id: 't1_c2',
+                                    count: 0,
+                                    children: [],
+                                  },
+                                },
+                              ],
+                            },
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+            {
+              kind: 'more',
+              data: {
+                name: 't1_more1',
+                parent_id: 't3_abc123',
+                count: 5,
+                children: ['c4', 'c5', 'c6'],
+              },
+            },
+          ],
+        },
+      },
+    ];
+
+    const parsed = parseJsonThreadResponse(sampleResponse, undefined, 'best');
+    expect(parsed).not.toBeNull();
+    expect(parsed!.comments).toHaveLength(1);
+    const top = parsed!.comments[0];
+    expect(top.id).toBe('t1_c1');
+    expect(top.depth).toBe(0);
+    expect(top.children).toHaveLength(1);
+
+    const depth1 = top.children[0];
+    expect(depth1.id).toBe('t1_c2');
+    expect(depth1.depth).toBe(1);
+    expect(depth1.isOP).toBe(true);
+    expect(depth1.children).toHaveLength(1);
+    expect(depth1.children[0].id).toBe('t1_c3');
+    expect(depth1.children[0].depth).toBe(2);
+
+    // Continue-this-thread stub preserved on depth1
+    expect(depth1.moreStubs).toHaveLength(1);
+    expect(depth1.moreStubs[0].label).toContain('Continue this thread');
+    expect(depth1.moreStubs[0].postPermalink).toBe('/r/test/comments/abc123/test_thread/');
+
+    // Top-level more stub preserved
+    expect(parsed!.topLevelMoreStubs).toHaveLength(1);
+    expect(parsed!.topLevelMoreStubs[0].childrenIds).toEqual(['c4', 'c5', 'c6']);
+    expect(parsed!.topLevelMoreStubs[0].linkId).toBe('t3_abc123');
+  });
+
+  it('reconstructs nested hierarchy from /api/morechildren.json flat things', () => {
+    const moreResponse = {
+      json: {
+        data: {
+          things: [
+            {
+              kind: 't1',
+              data: {
+                name: 't1_m1',
+                parent_id: 't3_abc123',
+                author: 'charlie',
+                body: 'Loaded top comment',
+                depth: 0,
+              },
+            },
+            {
+              kind: 't1',
+              data: {
+                name: 't1_m2',
+                parent_id: 't1_m1',
+                author: 'dana',
+                body: 'Loaded nested reply',
+                depth: 1,
+              },
+            },
+          ],
+        },
+      },
+    };
+
+    const parsed = parseMoreChildrenJson(
+      moreResponse,
+      0,
+      'op_user',
+      't3_abc123',
+      'best',
+      '/r/test/comments/abc123/test_thread/'
+    );
+    expect(parsed.comments).toHaveLength(1);
+    expect(parsed.comments[0].id).toBe('t1_m1');
+    expect(parsed.comments[0].children).toHaveLength(1);
+    expect(parsed.comments[0].children[0].id).toBe('t1_m2');
+    expect(parsed.comments[0].children[0].depth).toBe(1);
+  });
+});

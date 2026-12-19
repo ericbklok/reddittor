@@ -451,20 +451,17 @@ export function App({ onViewOriginalReddit }: AppProps) {
     }
   };
 
-  // Prefetch the next 2 posts' threads ahead in memory so tapping them opens comments instantly
+  // Quietly prefetch the next post's thread after 1.5s idle so tapping it is instant without risking 429s
   useEffect(() => {
     if (effectiveOffline || currentFeed.posts.length === 0) return;
     const idx = selectedPost
       ? currentFeed.posts.findIndex((p) => p.id === selectedPost.id)
       : -1;
-    const start = idx >= 0 ? idx + 1 : 0;
-    const toPrefetch = currentFeed.posts.slice(start, start + 2);
-    if (toPrefetch.length === 0) return;
+    const nextPost = currentFeed.posts[idx >= 0 ? idx + 1 : 0];
+    if (!nextPost) return;
     const timer = window.setTimeout(() => {
-      for (const nextPost of toPrefetch) {
-        prefetchThread(nextPost, 'best');
-      }
-    }, 350);
+      prefetchThread(nextPost, 'best');
+    }, 1500);
     return () => window.clearTimeout(timer);
   }, [selectedPost?.id, feedKey, currentFeed.posts.length, effectiveOffline]);
 
