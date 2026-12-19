@@ -1,6 +1,6 @@
 {
   "name": "reddittor",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "private": true,
   "type": "module",
   "description": "Ad-free, read-only Reddit client userscript for iPhone and iPad Safari with persistent scroll, subreddit following, and fast comment navigation.",

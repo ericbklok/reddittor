@@ -1279,10 +1279,13 @@ export const APP_STYLES = `
   text-overflow: ellipsis;
 }
 
-/* Rich external website link preview card */
+/* Rich external website link preview card (compact horizontal layout: crisp small thumb on left) */
 .rd-ext-card {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
   width: 100%;
   border-radius: 12px;
   overflow: hidden;
@@ -1297,27 +1300,28 @@ export const APP_STYLES = `
   border-radius: 10px;
 }
 .rd-ext-thumb-wrap {
-  width: 100%;
-  max-height: min(var(--card-img-max-h, 420px), 260px);
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  border-radius: 8px;
   background: #08090c;
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border);
 }
 .rd-ext-thumb {
   width: 100%;
-  height: auto;
-  max-height: min(var(--card-img-max-h, 420px), 260px);
+  height: 100%;
   object-fit: cover;
   display: block;
 }
 .rd-ext-body {
-  padding: 9px 12px;
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 .rd-ext-domain {
@@ -1332,9 +1336,11 @@ export const APP_STYLES = `
 .rd-ext-url {
   font-size: 12px;
   color: var(--text-muted);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-all;
 }
 
 /* Comment toolbar */
