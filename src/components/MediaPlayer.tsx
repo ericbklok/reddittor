@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Post } from '../types';
 import { useTapGuard } from '../utils/touch';
+import {
+  getSavedVideoProgress,
+  handoffFeedToThread,
+  handoffThreadToFeed,
+  hasActiveThreadVideo,
+  registerFeedVideo,
+  registerThreadVideo,
+  saveVideoProgress,
+  unregisterFeedVideo,
+  unregisterThreadVideo,
+} from '../utils/videoSync';
 
 export interface MediaPlayerProps {
   post: Post;
@@ -37,6 +48,8 @@ export function MediaPlayer({
 
   const isGif = Boolean(post.isGif);
   const effectiveMuted = isGif || muteAll;
+  const effectiveMutedRef = useRef(effectiveMuted);
+  effectiveMutedRef.current = effectiveMuted;
 
   const videoTap = useTapGuard((e) => {
     e.stopPropagation();
@@ -44,7 +57,7 @@ export function MediaPlayer({
     if (!showControls) {
       setShowControls(true);
       if (el && el.paused) {
-        el.muted = effectiveMuted;
+        el.muted = effectiveMutedRef.current;
         void el.play().catch(() => {});
       }
     } else {
@@ -59,25 +72,105 @@ export function MediaPlayer({
     el.muted = effectiveMuted;
   }, [effectiveMuted]);
 
-  // Auto-play when scrolled into view (>= 55% visible) and auto-pause when scrolled away
+  // Register video instance, seamlessly hand off playback timestamp between feed & thread,
+  // and auto-play/pause on scroll in the feed.
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
 
+    const tryPlay = () => {
+      el.muted = effectiveMutedRef.current;
+      void el.play().catch(() => {
+        if (!el.muted) {
+          el.muted = true;
+          void el.play().catch(() => {});
+        }
+      });
+    };
+
     if (inThread) {
-      if (autoPlayOnScroll || isGif) {
-        el.muted = effectiveMuted;
-        void el.play().catch(() => {
-          if (!el.muted) {
-            el.muted = true;
-            void el.play().catch(() => {});
-          }
-        });
+      registerThreadVideo(post.id, el);
+      const snapshot = handoffFeedToThread(post.id);
+      const resumeTime = snapshot && snapshot.time > 0.15 ? snapshot.time : 0;
+      const shouldPlay = snapshot ? snapshot.wasPlaying || autoPlayOnScroll || isGif : autoPlayOnScroll || isGif;
+      let appliedSeek = false;
+
+      if (resumeTime > 0) {
+        setCurrentTime(resumeTime);
       }
-      return;
+
+      const applyResume = () => {
+        if (resumeTime > 0 && !appliedSeek) {
+          try {
+            if (el.readyState >= 1) {
+              const clamped =
+                Number.isFinite(el.duration) && el.duration > 0
+                  ? Math.min(resumeTime, Math.max(0, el.duration - 0.1))
+                  : resumeTime;
+              if (Math.abs(el.currentTime - clamped) > 0.25) {
+                el.currentTime = clamped;
+              }
+              appliedSeek = true;
+            }
+          } catch {
+            // Safari HLS may require waiting until canplay
+          }
+        }
+        if (shouldPlay && el.paused && !userPausedRef.current) {
+          tryPlay();
+        }
+      };
+
+      const onLoadedMeta = () => applyResume();
+      const onCanPlay = () => applyResume();
+
+      el.addEventListener('loadedmetadata', onLoadedMeta);
+      el.addEventListener('canplay', onCanPlay);
+
+      // Start loading/playing immediately (Safari HLS starts buffering on play())
+      applyResume();
+      if (shouldPlay && el.paused) {
+        tryPlay();
+      }
+
+      return () => {
+        el.removeEventListener('loadedmetadata', onLoadedMeta);
+        el.removeEventListener('canplay', onCanPlay);
+        const finalTime = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+        const wasPlaying = !el.paused && !el.ended;
+        unregisterThreadVideo(post.id, el);
+        handoffThreadToFeed(post.id, finalTime, wasPlaying);
+        if (!el.paused) {
+          programmaticPauseRef.current = true;
+          el.pause();
+        }
+      };
     }
 
-    if (!autoPlayOnScroll && !isGif) return;
+    // Feed card video
+    registerFeedVideo(post.id, el);
+
+    // If we have a saved timestamp (e.g. returning from comments), restore it when metadata loads
+    const saved = getSavedVideoProgress(post.id);
+    if (saved && saved.time > 0.15) {
+      const onFeedMeta = () => {
+        try {
+          if (Math.abs(el.currentTime - saved.time) > 0.3) {
+            el.currentTime = saved.time;
+          }
+        } catch {
+          // ignore
+        }
+      };
+      if (el.readyState >= 1) onFeedMeta();
+      else el.addEventListener('loadedmetadata', onFeedMeta, { once: true });
+    }
+
+    if (!autoPlayOnScroll && !isGif) {
+      return () => {
+        unregisterFeedVideo(post.id, el);
+      };
+    }
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -85,17 +178,14 @@ export function MediaPlayer({
         if (!entry) return;
 
         if (entry.isIntersecting && entry.intersectionRatio >= 0.55) {
+          // Don't double-play in the feed while the thread pane is already playing this same video
+          if (hasActiveThreadVideo(post.id)) return;
           if (!userPausedRef.current && el.paused) {
-            el.muted = effectiveMuted;
-            void el.play().catch(() => {
-              if (!el.muted) {
-                el.muted = true;
-                void el.play().catch(() => {});
-              }
-            });
+            tryPlay();
           }
         } else if (!entry.isIntersecting || entry.intersectionRatio < 0.25) {
           if (!el.paused) {
+            saveVideoProgress(post.id, el.currentTime, true);
             programmaticPauseRef.current = true;
             el.pause();
           }
@@ -111,12 +201,14 @@ export function MediaPlayer({
     observer.observe(el);
     return () => {
       observer.disconnect();
+      unregisterFeedVideo(post.id, el);
       if (!el.paused) {
+        saveVideoProgress(post.id, el.currentTime, true);
         programmaticPauseRef.current = true;
         el.pause();
       }
     };
-  }, [autoPlayOnScroll, isGif, inThread, effectiveMuted]);
+  }, [post.id, autoPlayOnScroll, isGif, inThread]);
 
   const hasSources = Boolean(post.videoHlsUrl || post.videoUrl);
   if (!hasSources) return null;
@@ -221,6 +313,9 @@ export function MediaPlayer({
           onTimeUpdate={(e) => {
             const el = e.currentTarget as HTMLVideoElement;
             setCurrentTime(el.currentTime);
+            if (el.currentTime > 0.15) {
+              saveVideoProgress(post.id, el.currentTime, !el.paused && !el.ended);
+            }
             if (duration === 0 && Number.isFinite(el.duration) && el.duration > 0) {
               setDuration(el.duration);
             }
