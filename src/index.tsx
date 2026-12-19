@@ -6,7 +6,9 @@ const HOST_ID = 'reddittor-shadow-host';
 const HIDE_STYLE_ID = 'reddittor-page-hide-style';
 
 function stripRedditAppBanner(): void {
-  document.querySelectorAll('meta[name="apple-itunes-app"]').forEach((el) => el.remove());
+  document
+    .querySelectorAll('meta[name="apple-itunes-app"], meta[name="theme-color"]')
+    .forEach((el) => el.remove());
 }
 
 function ensureEdgeToEdgeViewport(): void {
@@ -38,7 +40,7 @@ function ensureEdgeToEdgeViewport(): void {
 }
 
 // Run immediately at document-start so Safari parses viewport-fit=cover before first paint
-// and never renders the "Open in Reddit App" Smart App Banner.
+// and never renders the "Open in Reddit App" Smart App Banner or solid theme-color bar.
 ensureEdgeToEdgeViewport();
 if (typeof MutationObserver !== 'undefined' && document.documentElement) {
   const headObserver = new MutationObserver(() => {
@@ -94,11 +96,10 @@ function mountReddittor(): void {
   const applyHostMode = (active: boolean) => {
     if (active) {
       ensureEdgeToEdgeViewport();
-      // Keep <body> rendered (never display:none) so iOS Safari draws edge-to-edge into
-      // the Dynamic Island / notch area. When split-pane mode is active (data-rd-split-lock),
-      // lock html/body overflow so outer window rubber-banding never steals touches from inner panes.
+      // Keep <body> rendered with overflow-x: clip (NEVER overflow-x: hidden, which turns body
+      // into a nested scroll container and causes iOS Safari scroll lockups!).
       hideStyleEl.textContent =
-        `html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; min-height: 100% !important; height: auto !important; overflow-y: visible !important; position: static !important; } ` +
+        `html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; min-height: 100% !important; height: auto !important; overflow: visible !important; overflow-x: clip !important; position: static !important; } ` +
         `html[data-rd-split-lock="1"], html[data-rd-split-lock="1"] body { height: 100% !important; overflow: hidden !important; overscroll-behavior: none !important; } ` +
         `body > *:not(#${HOST_ID}) { display: none !important; }`;
       host.style.cssText =

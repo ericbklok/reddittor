@@ -759,8 +759,6 @@ export const APP_STYLES = `
   min-height: 0;
   overflow-y: scroll;
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
-  touch-action: pan-y;
   padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
 }
 

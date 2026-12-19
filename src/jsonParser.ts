@@ -333,7 +333,8 @@ function parseJsonCommentNode(
   depth: number,
   opAuthor?: string,
   linkId?: string,
-  sort?: CommentSort
+  sort?: CommentSort,
+  postPermalink?: string
 ): CommentNode | null {
   const id = asString(d.name) || (asString(d.id) ? `t1_${asString(d.id)}` : '');
   if (!id) return null;
@@ -374,7 +375,7 @@ function parseJsonCommentNode(
   const repliesObj = d.replies as RedditJsonListing | string | undefined;
   const replyChildren =
     repliesObj && typeof repliesObj === 'object' ? repliesObj.data?.children : undefined;
-  const nested = parseJsonCommentListing(replyChildren, depth + 1, opAuthor, linkId, sort);
+  const nested = parseJsonCommentListing(replyChildren, depth + 1, opAuthor, linkId, sort, postPermalink);
 
   return {
     id,
@@ -398,18 +399,37 @@ function parseJsonMoreStub(
   d: Record<string, unknown>,
   depth: number,
   linkId?: string,
-  sort?: CommentSort
+  sort?: CommentSort,
+  postPermalink?: string
 ): MoreCommentsStub | null {
   const rawChildren = d.children;
   const childrenIds = Array.isArray(rawChildren)
     ? rawChildren.filter((x): x is string => typeof x === 'string' && x.length > 0)
     : [];
-  if (childrenIds.length === 0 || !linkId) return null;
+  const rawParent = asString(d.parent_id);
+  const parentId = rawParent && rawParent.startsWith('t1_') ? rawParent : undefined;
+
+  // "Continue this thread" stub at deep nesting has childrenIds=[] and parentId="t1_..."
+  if (childrenIds.length === 0) {
+    if (!parentId || !postPermalink) return null;
+    const stubId = asString(d.name) || `continue_${parentId}_${depth}`;
+    return {
+      id: stubId,
+      src: '/api/morechildren.json',
+      label: 'Continue this thread →',
+      depth,
+      parentId,
+      linkId,
+      postPermalink,
+      childrenIds: [],
+      sort,
+    };
+  }
+
+  if (!linkId && !postPermalink) return null;
 
   const count = asNumber(d.count) ?? childrenIds.length;
   const displayCount = Math.max(count, childrenIds.length);
-  const rawParent = asString(d.parent_id);
-  const parentId = rawParent && rawParent.startsWith('t1_') ? rawParent : undefined;
   const stubId = asString(d.name) || asString(d.id) || `more_${depth}_${childrenIds[0]}`;
 
   return {
@@ -419,6 +439,7 @@ function parseJsonMoreStub(
     depth,
     parentId,
     linkId,
+    postPermalink,
     childrenIds,
     sort,
   };
@@ -429,7 +450,8 @@ function parseJsonCommentListing(
   depth: number,
   opAuthor?: string,
   linkId?: string,
-  sort?: CommentSort
+  sort?: CommentSort,
+  postPermalink?: string
 ): { comments: CommentNode[]; moreStubs: MoreCommentsStub[] } {
   if (!Array.isArray(children)) return { comments: [], moreStubs: [] };
   const comments: CommentNode[] = [];
@@ -438,10 +460,10 @@ function parseJsonCommentListing(
   for (const thing of children) {
     if (!thing.data) continue;
     if (thing.kind === 't1') {
-      const node = parseJsonCommentNode(thing.data, depth, opAuthor, linkId, sort);
+      const node = parseJsonCommentNode(thing.data, depth, opAuthor, linkId, sort, postPermalink);
       if (node) comments.push(node);
     } else if (thing.kind === 'more') {
-      const stub = parseJsonMoreStub(thing.data, depth, linkId, sort);
+      const stub = parseJsonMoreStub(thing.data, depth, linkId, sort, postPermalink);
       if (stub) moreStubs.push(stub);
     }
   }
@@ -454,10 +476,14 @@ export function parseMoreChildrenJson(
   baseDepth: number,
   opAuthor?: string,
   linkId?: string,
-  sort?: CommentSort
+  sort?: CommentSort,
+  postPermalink?: string
 ): { comments: CommentNode[]; moreStubs: MoreCommentsStub[] } {
-  const wrapper = json as { json?: { data?: { things?: RedditJsonThing[] } } } | null;
-  const things = wrapper?.json?.data?.things;
+  const wrapper = json as {
+    json?: { data?: { things?: RedditJsonThing[] } };
+    data?: { things?: RedditJsonThing[] };
+  } | null;
+  const things = wrapper?.json?.data?.things ?? wrapper?.data?.things;
   if (!Array.isArray(things) || things.length === 0) {
     return { comments: [], moreStubs: [] };
   }
@@ -471,7 +497,7 @@ export function parseMoreChildrenJson(
     if (thing.kind === 't1') {
       const rawDepth = asNumber(thing.data.depth);
       const depth = rawDepth !== null ? rawDepth : baseDepth;
-      const node = parseJsonCommentNode(thing.data, depth, opAuthor, linkId, sort);
+      const node = parseJsonCommentNode(thing.data, depth, opAuthor, linkId, sort, postPermalink);
       if (node && !byId.has(node.id)) {
         byId.set(node.id, node);
         orderedNodes.push(node);
@@ -479,7 +505,7 @@ export function parseMoreChildrenJson(
     } else if (thing.kind === 'more') {
       const rawDepth = asNumber(thing.data.depth);
       const depth = rawDepth !== null ? rawDepth : baseDepth;
-      const stub = parseJsonMoreStub(thing.data, depth, linkId, sort);
+      const stub = parseJsonMoreStub(thing.data, depth, linkId, sort, postPermalink);
       if (stub) rawStubs.push(stub);
     }
   }
@@ -519,12 +545,14 @@ export function parseJsonThreadResponse(
   const firstPostData = postListing?.data?.children?.[0]?.data;
   const post = (firstPostData ? parseJsonPost(firstPostData) : null) ?? fallbackPost ?? null;
   const linkId = post?.id;
+  const postPermalink = post?.permalink;
   const parsed = parseJsonCommentListing(
     commentsListing?.data?.children,
     0,
     post?.author,
     linkId,
-    sort
+    sort,
+    postPermalink
   );
 
   return {

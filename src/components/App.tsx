@@ -451,14 +451,7 @@ export function App({ onViewOriginalReddit }: AppProps) {
     }
   };
 
-  // Auto-load the first post's comments by default whenever a feed has posts (unless user explicitly closed comments)
-  useEffect(() => {
-    if (selectedPost || currentFeed.posts.length === 0) return;
-    if (closedThreadForKeyRef.current === feedKey) return;
-    setSelectedPost(currentFeed.posts[0]);
-  }, [feedKey, currentFeed.posts.length, Boolean(selectedPost)]);
-
-  // Prefetch the next 2 posts' threads ahead in memory so switching posts opens comments instantly
+  // Prefetch the next 2 posts' threads ahead in memory so tapping them opens comments instantly
   useEffect(() => {
     if (effectiveOffline || currentFeed.posts.length === 0) return;
     const idx = selectedPost
@@ -562,37 +555,30 @@ export function App({ onViewOriginalReddit }: AppProps) {
     return () => root.removeAttribute('data-rd-split-lock');
   }, [Boolean(selectedPost)]);
 
-  // Sync Safari's status bar / notch / Dynamic Island color with the active theme's top header
+  // Sync page canvas background with the active theme and remove any <meta name="theme-color">
+  // so iOS 26 Safari lets content draw edge-to-edge behind the Dynamic Island instead of a solid bar.
   useEffect(() => {
     const palette: Record<
       Exclude<UserPreferences['theme'], 'auto'>,
-      { themeColor: string; pageBg: string; scheme: 'light' | 'dark' }
+      { pageBg: string; scheme: 'light' | 'dark' }
     > = {
-      dark: { themeColor: '#171a21', pageBg: '#0f1115', scheme: 'dark' },
-      light: { themeColor: '#ffffff', pageBg: '#f4f5f7', scheme: 'light' },
-      amoled: { themeColor: '#0a0a0c', pageBg: '#000000', scheme: 'dark' },
-      polished3d: { themeColor: '#141925', pageBg: '#0a0d14', scheme: 'dark' },
-      cartoon: { themeColor: '#ffe699', pageBg: '#fff5d6', scheme: 'light' },
-      synthwave: { themeColor: '#180d33', pageBg: '#0d071c', scheme: 'dark' },
-      paper: { themeColor: '#f8f2e4', pageBg: '#efe7d6', scheme: 'light' },
-      ocean3d: { themeColor: '#0b2033', pageBg: '#061523', scheme: 'dark' },
+      dark: { pageBg: '#0f1115', scheme: 'dark' },
+      light: { pageBg: '#f4f5f7', scheme: 'light' },
+      amoled: { pageBg: '#000000', scheme: 'dark' },
+      polished3d: { pageBg: '#0a0d14', scheme: 'dark' },
+      cartoon: { pageBg: '#fff5d6', scheme: 'light' },
+      synthwave: { pageBg: '#0d071c', scheme: 'dark' },
+      paper: { pageBg: '#efe7d6', scheme: 'light' },
+      ocean3d: { pageBg: '#061523', scheme: 'dark' },
     };
-    const { themeColor, pageBg, scheme } = palette[resolvedTheme] ?? palette.dark;
+    const { pageBg, scheme } = palette[resolvedTheme] ?? palette.dark;
 
-    document.documentElement.style.backgroundColor = themeColor;
+    document.documentElement.style.backgroundColor = pageBg;
     document.documentElement.style.colorScheme = scheme;
     if (document.body) {
       document.body.style.backgroundColor = pageBg;
     }
-
-    const head = document.head || document.documentElement;
-    if (head) {
-      document.querySelectorAll('meta[name="theme-color"]').forEach((el) => el.remove());
-      const meta = document.createElement('meta');
-      meta.name = 'theme-color';
-      meta.content = themeColor;
-      head.appendChild(meta);
-    }
+    document.querySelectorAll('meta[name="theme-color"]').forEach((el) => el.remove());
   }, [resolvedTheme]);
 
   return (

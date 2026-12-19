@@ -62,6 +62,7 @@ export interface MoreCommentsStub {
   depth: number;
   parentId?: string;
   linkId?: string;
+  postPermalink?: string;
   childrenIds?: string[];
   sort?: CommentSort;
 }

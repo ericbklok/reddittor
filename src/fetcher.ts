@@ -391,45 +391,127 @@ export function prefetchThread(post: Post, sort: CommentSort = 'best'): void {
     });
 }
 
+function rebaseCommentDepths(nodes: CommentNode[], baseDepth: number): CommentNode[] {
+  return nodes.map((node) => ({
+    ...node,
+    depth: baseDepth,
+    children: rebaseCommentDepths(node.children, baseDepth + 1),
+    moreStubs: node.moreStubs.map((s) => ({ ...s, depth: baseDepth + 1 })),
+  }));
+}
+
+async function fetchCommentSubtreeById(
+  postPermalink: string,
+  commentId: string,
+  sort: CommentSort,
+  signal?: AbortSignal
+): Promise<ThreadData | null> {
+  const cleanPost = (postPermalink.startsWith('/') ? postPermalink : `/${postPermalink}`).replace(/\/+$/, '');
+  const shortId = commentId.replace(/^t1_/i, '');
+  const url = `${cleanPost}/${encodeURIComponent(shortId)}.json?raw_json=1&limit=500&depth=10&sort=${encodeURIComponent(sort)}`;
+  const res = await fetchJsonSafe(url, signal);
+  if (!res.ok || !res.data) return null;
+  return parseJsonThreadResponse(res.data, undefined, sort);
+}
+
 export async function fetchMoreComments(
   stub: MoreCommentsStub,
   opAuthor?: string,
   signal?: AbortSignal
 ): Promise<{ comments: CommentNode[]; moreStubs: MoreCommentsStub[] }> {
-  // Tier 1: Reddit JSON /api/morechildren.json (up to 100 comment IDs per batch)
-  if (stub.childrenIds && stub.childrenIds.length > 0 && stub.linkId) {
-    const batch = stub.childrenIds.slice(0, 100);
-    const remainingIds = stub.childrenIds.slice(100);
-    const params = new URLSearchParams({
-      api_type: 'json',
-      raw_json: '1',
-      limit_children: 'false',
-      link_id: stub.linkId,
-      children: batch.join(','),
-      sort: stub.sort || 'best',
-    });
-    const res = await fetchJsonSafe(`/api/morechildren.json?${params.toString()}`, signal);
-    if (!res.ok || !res.data) {
-      throw new FetchError(`Failed to load more comments (HTTP ${res.status || 'network'})`, res.status);
+  const sort = stub.sort || 'best';
+
+  // Case A: "Continue this thread" stub at deep nesting (childrenIds empty, parentId set)
+  if (stub.src === '/api/morechildren.json' && (!stub.childrenIds || stub.childrenIds.length === 0)) {
+    if (stub.parentId && stub.postPermalink) {
+      const subtree = await fetchCommentSubtreeById(stub.postPermalink, stub.parentId, sort, signal);
+      if (subtree && subtree.comments.length > 0) {
+        const parentNode = subtree.comments.find((c) => c.id === stub.parentId) ?? subtree.comments[0];
+        const children = rebaseCommentDepths(parentNode.children, stub.depth);
+        return { comments: children, moreStubs: parentNode.moreStubs };
+      }
     }
-    const parsed = parseMoreChildrenJson(res.data, stub.depth, opAuthor, stub.linkId, stub.sort);
-    const moreStubs = [...parsed.moreStubs];
-    if (remainingIds.length > 0) {
-      moreStubs.unshift({
-        id: `${stub.id}_rem_${remainingIds[0]}`,
-        src: '/api/morechildren.json',
-        label: `Load ${remainingIds.length} more ${remainingIds.length === 1 ? 'comment' : 'comments'}`,
-        depth: stub.depth,
-        parentId: stub.parentId,
-        linkId: stub.linkId,
-        childrenIds: remainingIds,
-        sort: stub.sort,
-      });
-    }
-    return { comments: parsed.comments, moreStubs };
+    return { comments: [], moreStubs: [] };
   }
 
-  // Tier 2: Legacy Shreddit HTML partial fallback
+  // Case B: Reddit JSON more-children stub with explicit childrenIds
+  if (stub.childrenIds && stub.childrenIds.length > 0) {
+    // Tier 1: Try /api/morechildren.json with a 50-ID batch (safer URL length & rate limit)
+    if (stub.linkId) {
+      const batch = stub.childrenIds.slice(0, 50);
+      const remainingIds = stub.childrenIds.slice(50);
+      const params = new URLSearchParams({
+        api_type: 'json',
+        raw_json: '1',
+        limit_children: 'false',
+        link_id: stub.linkId,
+        children: batch.join(','),
+        sort,
+      });
+      const res = await fetchJsonSafe(`/api/morechildren.json?${params.toString()}`, signal);
+      if (res.ok && res.data) {
+        const parsed = parseMoreChildrenJson(
+          res.data,
+          stub.depth,
+          opAuthor,
+          stub.linkId,
+          sort,
+          stub.postPermalink
+        );
+        if (parsed.comments.length > 0) {
+          const moreStubs = [...parsed.moreStubs];
+          if (remainingIds.length > 0) {
+            moreStubs.unshift({
+              id: `${stub.id}_rem_${remainingIds[0]}`,
+              src: '/api/morechildren.json',
+              label: `Load ${remainingIds.length} more ${remainingIds.length === 1 ? 'comment' : 'comments'}`,
+              depth: stub.depth,
+              parentId: stub.parentId,
+              linkId: stub.linkId,
+              postPermalink: stub.postPermalink,
+              childrenIds: remainingIds,
+              sort,
+            });
+          }
+          return { comments: parsed.comments, moreStubs };
+        }
+      }
+    }
+
+    // Tier 2 (Guaranteed fallback): Fetch comment subtrees directly via native permalink JSON
+    if (stub.postPermalink) {
+      const directBatch = stub.childrenIds.slice(0, 6);
+      const remainingIds = stub.childrenIds.slice(6);
+      const results = await Promise.all(
+        directBatch.map((cid) => fetchCommentSubtreeById(stub.postPermalink!, cid, sort, signal))
+      );
+      const comments: CommentNode[] = [];
+      const moreStubs: MoreCommentsStub[] = [];
+      for (const subtree of results) {
+        if (!subtree) continue;
+        comments.push(...rebaseCommentDepths(subtree.comments, stub.depth));
+        moreStubs.push(...subtree.topLevelMoreStubs);
+      }
+      if (remainingIds.length > 0) {
+        moreStubs.unshift({
+          id: `${stub.id}_rem_${remainingIds[0]}`,
+          src: '/api/morechildren.json',
+          label: `Load ${remainingIds.length} more ${remainingIds.length === 1 ? 'comment' : 'comments'}`,
+          depth: stub.depth,
+          parentId: stub.parentId,
+          linkId: stub.linkId,
+          postPermalink: stub.postPermalink,
+          childrenIds: remainingIds,
+          sort,
+        });
+      }
+      if (comments.length > 0 || remainingIds.length > 0) {
+        return { comments, moreStubs };
+      }
+    }
+  }
+
+  // Tier 3: Legacy Shreddit HTML partial fallback
   const { doc } = await fetchHtmlDocument(stub.src, signal);
   const { comments, topLevelMoreStubs } = parseCommentsFromDocument(doc, opAuthor);
   return { comments, moreStubs: topLevelMoreStubs };
