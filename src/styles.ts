@@ -1205,6 +1205,16 @@ export const APP_STYLES = `
 .rd-comment[data-depth-mod="4"] { border-left-color: var(--depth-3); }
 .rd-comment[data-depth-mod="5"] { border-left-color: var(--depth-4); }
 .rd-comment[data-depth-mod="0"]:not([data-depth="0"]) { border-left-color: var(--depth-5); }
+.rd-comment.is-flattened {
+  padding-left: 0;
+  border-left: none;
+  margin-top: 4px;
+}
+.rd-reply-to {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  font-weight: 500;
+}
 
 .rd-comment-card {
   padding: 6px 8px;

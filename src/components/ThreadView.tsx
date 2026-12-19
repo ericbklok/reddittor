@@ -8,6 +8,7 @@ import {
   findNextMoreStub,
   spliceMoreComments,
 } from '../commentTree';
+import { getDebugLogText } from '../debugLog';
 import { fetchMoreComments, fetchThread } from '../fetcher';
 import { getThreadFromCache, saveThreadToCache } from '../offlineCache';
 import type { CommentNode, CommentSort, MoreCommentsStub, Post } from '../types';
@@ -44,7 +45,7 @@ const COMMENT_SORTS: Array<{ value: CommentSort; label: string }> = [
   { value: 'controversial', label: 'Controversial' },
 ];
 
-const MAX_AUTO_MORE_BATCHES = 2;
+const MAX_AUTO_MORE_BATCHES = 4;
 
 export function ThreadView({
   post,
@@ -679,8 +680,21 @@ export function ThreadView({
               )}
 
               {stubNotice && (
-                <div class="rd-load-more" style="color: var(--nsfw); font-size: 12.5px;">
-                  {stubNotice}
+                <div class="rd-load-more" style="flex-direction: column; align-items: center; gap: 6px; color: var(--nsfw); font-size: 12.5px;">
+                  <span>{stubNotice}</span>
+                  <button
+                    type="button"
+                    class="rd-btn sm"
+                    onClick={() => {
+                      const text = getDebugLogText() || stubNotice;
+                      void navigator.clipboard?.writeText(text).then(
+                        () => setStubNotice(`${stubNotice} (copied debug log)`),
+                        () => setStubNotice(text)
+                      );
+                    }}
+                  >
+                    Copy Debug Log
+                  </button>
                 </div>
               )}
 

@@ -264,4 +264,15 @@ describe('JSON thread & nested comment parsing', () => {
     expect(merged[0].children[0].children[0].id).toBe('t1_grandchild');
     expect(merged[0].children[1].id).toBe('t1_child2');
   });
+
+  it('builds slug-preserving and slugless comment subtree JSON URLs', async () => {
+    const { buildCommentSubtreeJsonUrl } = await import('../src/fetcher');
+    expect(
+      buildCommentSubtreeJsonUrl('/r/nba/comments/1abcde/game_thread/', 't3_1abcde', 't1_xyz9', 'best')
+    ).toBe('/r/nba/comments/1abcde/game_thread/xyz9.json?raw_json=1&limit=500&depth=10&sort=best');
+
+    expect(
+      buildCommentSubtreeJsonUrl('/r/nba/comments/1abcde/', 't3_1abcde', 'xyz9', 'top')
+    ).toBe('/r/nba/comments/1abcde/_/xyz9.json?raw_json=1&limit=500&depth=10&sort=top');
+  });
 });

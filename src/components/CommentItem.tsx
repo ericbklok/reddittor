@@ -4,14 +4,18 @@ import { formatRelativeTime, formatScore } from '../utils/format';
 
 export interface CommentItemProps {
   node: CommentNode;
+  parentAuthor?: string;
   collapsedIds: Set<string>;
   loadingStubIds: Set<string>;
   onToggleCollapse: (commentId: string) => void;
   onLoadMoreStub: (stub: MoreCommentsStub) => void;
 }
 
+const FLATTEN_DEPTH = 5;
+
 export function CommentItem({
   node,
+  parentAuthor,
   collapsedIds,
   loadingStubIds,
   onToggleCollapse,
@@ -20,6 +24,7 @@ export function CommentItem({
   const isCollapsed = collapsedIds.has(node.id);
   const descendantCount = countDescendants(node);
   const depthMod = node.depth % 6;
+  const isFlattened = node.depth >= FLATTEN_DEPTH;
 
   const handleCardClick = (e: MouseEvent) => {
     // Allow clicking links, buttons, or inline images inside comments without collapsing the thread
@@ -30,7 +35,7 @@ export function CommentItem({
 
   return (
     <div
-      class="rd-comment"
+      class={`rd-comment${isFlattened ? ' is-flattened' : ''}`}
       data-comment-id={node.id}
       data-depth={node.depth}
       data-depth-mod={depthMod}
@@ -41,6 +46,11 @@ export function CommentItem({
       >
         <div class="rd-comment-header">
           <span class="rd-comment-author">u/{node.author}</span>
+          {isFlattened && parentAuthor && (
+            <span class="rd-reply-to" title={`Replying to u/${parentAuthor}`}>
+              ↳ u/{parentAuthor}
+            </span>
+          )}
           {node.isOP && <span class="rd-badge op">OP</span>}
           {node.isStickied && <span class="rd-badge sticky">Mod</span>}
           {node.isContextOnly && <span class="rd-badge">Context</span>}
@@ -67,6 +77,7 @@ export function CommentItem({
             <CommentItem
               key={child.id}
               node={child}
+              parentAuthor={node.author}
               collapsedIds={collapsedIds}
               loadingStubIds={loadingStubIds}
               onToggleCollapse={onToggleCollapse}
