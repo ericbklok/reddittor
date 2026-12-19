@@ -145,7 +145,11 @@ export function GalleryCarousel({
   return (
     <div
       class={`rd-carousel${inThread ? ' in-thread' : ''}`}
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        if (inThread || Date.now() < suppressClickUntilRef.current) {
+          e.stopPropagation();
+        }
+      }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -171,19 +175,27 @@ export function GalleryCarousel({
                 }
               }}
               onError={() => rejectImage(url)}
-              onTouchStart={(e) => {
-                tappedIndexRef.current = idx;
-                imgDoubleTap.onTouchStart(e);
-              }}
-              onTouchMove={imgDoubleTap.onTouchMove}
-              onClick={(e) => {
-                if (Date.now() < suppressClickUntilRef.current) {
-                  e.stopPropagation();
-                  return;
-                }
-                tappedIndexRef.current = idx;
-                imgDoubleTap.onClick(e);
-              }}
+              onTouchStart={
+                inThread
+                  ? (e) => {
+                      tappedIndexRef.current = idx;
+                      imgDoubleTap.onTouchStart(e);
+                    }
+                  : undefined
+              }
+              onTouchMove={inThread ? imgDoubleTap.onTouchMove : undefined}
+              onClick={
+                inThread
+                  ? (e) => {
+                      if (Date.now() < suppressClickUntilRef.current) {
+                        e.stopPropagation();
+                        return;
+                      }
+                      tappedIndexRef.current = idx;
+                      imgDoubleTap.onClick(e);
+                    }
+                  : undefined
+              }
             />
           </div>
         ))}

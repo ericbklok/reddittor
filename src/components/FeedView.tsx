@@ -3,7 +3,7 @@ import type { OfflineDownloadProgress } from '../offlineDownloader';
 import { loadScrollBookmarks, saveScrollBookmark } from '../storage';
 import type { DensityMode, FeedSort, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
-import { notifyScrollActivity, useDoubleTapGuard } from '../utils/touch';
+import { notifyScrollActivity } from '../utils/touch';
 import { GalleryCarousel } from './GalleryCarousel';
 import { MediaPlayer } from './MediaPlayer';
 import { OfflineImg } from './OfflineImg';
@@ -140,11 +140,6 @@ export function FeedView({
   const showSearchBarRef = useRef(showSearchBar);
   showSearchBarRef.current = showSearchBar;
   const scrollDirRef = useRef<{ lastY: number; accum: number }>({ lastY: 0, accum: 0 });
-  const tappedImgPostRef = useRef<Post | null>(null);
-  const singleImgTap = useDoubleTapGuard(() => {
-    const p = tappedImgPostRef.current;
-    if (p) onOpenLightbox(p.mediaUrls, 0, p.title);
-  });
 
   // In single-column mode (no thread open), we scroll `window` so iOS Safari auto-collapses
   // its toolbar and draws behind the Dynamic Island. Whenever a thread IS open (top/bottom on
@@ -632,18 +627,7 @@ export function FeedView({
                   )}
 
                   {!isCompact && !hasPlayableVideo && post.mediaUrls.length === 1 && heroUrl && (
-                    <div
-                      class="rd-card-media"
-                      onTouchStart={(e) => {
-                        tappedImgPostRef.current = post;
-                        singleImgTap.onTouchStart(e);
-                      }}
-                      onTouchMove={singleImgTap.onTouchMove}
-                      onClick={(e) => {
-                        tappedImgPostRef.current = post;
-                        singleImgTap.onClick(e);
-                      }}
-                    >
+                    <div class="rd-card-media">
                       <OfflineImg
                         class="rd-card-img"
                         src={heroUrl}

@@ -194,7 +194,7 @@ export function MediaPlayer({
   return (
     <div
       class={`rd-video-shell${inThread ? ' in-thread' : ''}`}
-      onClick={(e) => e.stopPropagation()}
+      onClick={inThread ? (e) => e.stopPropagation() : undefined}
     >
       <div class="rd-video-stage" style={`aspect-ratio: ${stageAspectRatio};`}>
         <video
@@ -207,9 +207,9 @@ export function MediaPlayer({
           muted={effectiveMuted}
           loop={isGif}
           preload="metadata"
-          onTouchStart={videoTap.onTouchStart}
-          onTouchMove={videoTap.onTouchMove}
-          onClick={videoTap.onClick}
+          onTouchStart={inThread ? videoTap.onTouchStart : undefined}
+          onTouchMove={inThread ? videoTap.onTouchMove : undefined}
+          onClick={inThread ? videoTap.onClick : undefined}
           onLoadedMetadata={(e) => {
             const el = e.currentTarget as HTMLVideoElement;
             if (Number.isFinite(el.duration)) setDuration(el.duration);
