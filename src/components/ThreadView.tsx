@@ -13,9 +13,12 @@ import { fetchMoreComments, fetchThread } from '../fetcher';
 import { getThreadFromCache, saveThreadToCache } from '../offlineCache';
 import type { CommentNode, CommentSort, MoreCommentsStub, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
+import { isExternalLinkPost, parseExternalVideoEmbed } from '../utils/embeds';
 import { extractPostFromHref, extractSubredditFromHref, type RedditPostLinkRef } from '../utils/links';
+import { sharePostLink } from '../utils/share';
 import { notifyScrollActivity, useDoubleTapGuard } from '../utils/touch';
 import { CommentItem } from './CommentItem';
+import { ExternalEmbed, ExternalLinkCard } from './ExternalEmbed';
 import { GalleryCarousel } from './GalleryCarousel';
 import { MediaPlayer } from './MediaPlayer';
 import { OfflineImg } from './OfflineImg';
@@ -364,6 +367,16 @@ export function ThreadView({
   };
 
   const activePost = fullPost ?? post;
+  const [shareCopied, setShareCopied] = useState(false);
+
+  const handleShareActivePost = async () => {
+    if (!activePost) return;
+    const res = await sharePostLink(activePost);
+    if (res === 'copied') {
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 1800);
+    }
+  };
 
   const threadImgTap = useDoubleTapGuard(() => {
     if (activePost && activePost.mediaUrls.length > 0) {
@@ -446,6 +459,15 @@ export function ThreadView({
                 </button>
                 <button
                   type="button"
+                  class={`rd-btn sm${shareCopied ? ' active' : ''}`}
+                  onClick={handleShareActivePost}
+                  title="Share link"
+                  aria-label="Share link"
+                >
+                  {shareCopied ? '✓' : 'Share'}
+                </button>
+                <button
+                  type="button"
                   class={`rd-btn sm${muteAll ? ' active' : ''}`}
                   onClick={onToggleMuteAll}
                   title={muteAll ? 'All videos muted (tap to unmute)' : 'Tap to mute all videos'}
@@ -492,83 +514,95 @@ export function ThreadView({
 
               <h1 class="rd-thread-title">{activePost.title}</h1>
 
-              {(activePost.videoHlsUrl || activePost.videoUrl) ? (
-                <MediaPlayer
-                  post={activePost}
-                  muteAll={muteAll}
-                  onToggleMuteAll={onToggleMuteAll}
-                  showTimeline={showVideoTimeline}
-                  inThread
-                />
-              ) : (
-                <>
-                  {activePost.mediaUrls.length > 1 && (
-                    <GalleryCarousel
-                      images={activePost.mediaUrls}
-                      title={activePost.title}
+              {(() => {
+                const hasNativeVideo = Boolean(activePost.videoHlsUrl || activePost.videoUrl);
+                const extEmbed = !hasNativeVideo ? parseExternalVideoEmbed(activePost.contentHref) : null;
+                const isExtLink = !hasNativeVideo && !extEmbed && isExternalLinkPost(activePost);
+
+                if (hasNativeVideo) {
+                  return (
+                    <MediaPlayer
+                      post={activePost}
+                      muteAll={muteAll}
+                      onToggleMuteAll={onToggleMuteAll}
+                      showTimeline={showVideoTimeline}
+                      inThread
+                    />
+                  );
+                }
+                if (extEmbed) {
+                  return (
+                    <ExternalEmbed
+                      embed={extEmbed}
+                      post={activePost}
                       inThread
                       offlineMode={offlineMode}
-                      onOpenLightbox={onOpenLightbox}
                     />
-                  )}
-
-                  {activePost.mediaUrls.length === 1 && (
-                    <div class="rd-card-media" style="margin: 10px 0;">
-                      <OfflineImg
-                        class="rd-media-img"
-                        src={activePost.mediaUrls[0]}
-                        preferOffline={offlineMode}
-                        alt=""
-                        loading="lazy"
-                        style="cursor: zoom-in;"
-                        onTouchStart={threadImgTap.onTouchStart}
-                        onTouchMove={threadImgTap.onTouchMove}
-                        onClick={threadImgTap.onClick}
+                  );
+                }
+                if (isExtLink) {
+                  return (
+                    <ExternalLinkCard
+                      post={activePost}
+                      inThread
+                      offlineMode={offlineMode}
+                    />
+                  );
+                }
+                return (
+                  <>
+                    {activePost.mediaUrls.length > 1 && (
+                      <GalleryCarousel
+                        images={activePost.mediaUrls}
+                        title={activePost.title}
+                        inThread
+                        offlineMode={offlineMode}
+                        onOpenLightbox={onOpenLightbox}
                       />
-                      <button
-                        type="button"
-                        class="rd-media-expand-btn"
-                        aria-label="View photo fullscreen"
-                        title="View photo fullscreen"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenLightbox(activePost.mediaUrls, 0, activePost.title);
-                        }}
+                    )}
+
+                    {activePost.mediaUrls.length === 1 && (
+                      <div class="rd-card-media" style="margin: 10px 0;">
+                        <OfflineImg
+                          class="rd-media-img"
+                          src={activePost.mediaUrls[0]}
+                          preferOffline={offlineMode}
+                          alt=""
+                          loading="lazy"
+                          style="cursor: zoom-in;"
+                          onTouchStart={threadImgTap.onTouchStart}
+                          onTouchMove={threadImgTap.onTouchMove}
+                          onClick={threadImgTap.onClick}
+                        />
+                        <button
+                          type="button"
+                          class="rd-media-expand-btn"
+                          aria-label="View photo fullscreen"
+                          title="View photo fullscreen"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenLightbox(activePost.mediaUrls, 0, activePost.title);
+                          }}
+                        >
+                          ⤢
+                        </button>
+                      </div>
+                    )}
+
+                    {activePost.postType === 'video' && (
+                      <a
+                        class="rd-link-card"
+                        href={`https://www.reddit.com${activePost.permalink}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
                       >
-                        ⤢
-                      </button>
-                    </div>
-                  )}
-
-                  {activePost.postType === 'video' && (
-                    <a
-                      class="rd-link-card"
-                      href={`https://www.reddit.com${activePost.permalink}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <span>▶ External video — open on Reddit to play</span>
-                      <span>↗</span>
-                    </a>
-                  )}
-                </>
-              )}
-
-              {activePost.contentHref &&
-                activePost.postType === 'link' &&
-                !activePost.contentHref.includes('reddit.com') && (
-                  <a
-                    class="rd-link-card"
-                    href={activePost.contentHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                      🔗 {activePost.domain || activePost.contentHref}
-                    </span>
-                    <span>↗</span>
-                  </a>
-                )}
+                        <span>▶ External video — open on Reddit to play</span>
+                        <span>↗</span>
+                      </a>
+                    )}
+                  </>
+                );
+              })()}
 
               {activePost.bodyHtml && (
                 <div

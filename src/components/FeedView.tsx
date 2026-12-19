@@ -3,7 +3,10 @@ import type { OfflineDownloadProgress } from '../offlineDownloader';
 import { loadScrollBookmarks, saveScrollBookmark } from '../storage';
 import type { DensityMode, FeedSort, Post } from '../types';
 import { formatRelativeTime, formatScore } from '../utils/format';
+import { isExternalLinkPost, parseExternalVideoEmbed } from '../utils/embeds';
+import { sharePostLink } from '../utils/share';
 import { notifyScrollActivity } from '../utils/touch';
+import { ExternalEmbed, ExternalLinkCard } from './ExternalEmbed';
 import { GalleryCarousel } from './GalleryCarousel';
 import { MediaPlayer } from './MediaPlayer';
 import { OfflineImg } from './OfflineImg';
@@ -137,9 +140,21 @@ export function FeedView({
   const [showSearchBar, setShowSearchBar] = useState(Boolean(searchQuery));
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const [showQuickPill, setShowQuickPill] = useState(false);
+  const [copiedPostId, setCopiedPostId] = useState<string | null>(null);
   const showSearchBarRef = useRef(showSearchBar);
   showSearchBarRef.current = showSearchBar;
   const scrollDirRef = useRef<{ lastY: number; accum: number }>({ lastY: 0, accum: 0 });
+
+  const handleSharePost = async (e: MouseEvent, post: Post) => {
+    e.stopPropagation();
+    const res = await sharePostLink(post);
+    if (res === 'copied') {
+      setCopiedPostId(post.id);
+      window.setTimeout(() => {
+        setCopiedPostId((prev) => (prev === post.id ? null : prev));
+      }, 1800);
+    }
+  };
 
   // In single-column mode (no thread open), we scroll `window` so iOS Safari auto-collapses
   // its toolbar and draws behind the Dynamic Island. Whenever a thread IS open (top/bottom on
@@ -559,9 +574,11 @@ export function FeedView({
             const isCachedOffline = cachedThreadIds.has(post.id);
             const isSelected = selectedPostId === post.id;
             const hasPlayableVideo = Boolean(post.videoHlsUrl || post.videoUrl);
+            const externalEmbed = !hasPlayableVideo ? parseExternalVideoEmbed(post.contentHref) : null;
+            const isExtLink = !hasPlayableVideo && !externalEmbed && isExternalLinkPost(post);
             // Only use verified high-res mediaUrls[0] for full-width cards (never blow up low-res thumbnails)
             const heroUrl = post.mediaUrls[0] || undefined;
-            const compactThumb = post.mediaUrls[0] || post.videoPosterUrl || post.thumbnailUrl;
+            const compactThumb = post.mediaUrls[0] || post.videoPosterUrl || externalEmbed?.thumbnailUrl || post.thumbnailUrl;
             const isCompact = density === 'compact';
 
             return (
@@ -617,7 +634,22 @@ export function FeedView({
                     />
                   )}
 
-                  {!isCompact && !hasPlayableVideo && post.mediaUrls.length > 1 && (
+                  {!isCompact && externalEmbed && (
+                    <ExternalEmbed
+                      embed={externalEmbed}
+                      post={post}
+                      offlineMode={offlineMode || isBrowserOffline}
+                    />
+                  )}
+
+                  {!isCompact && isExtLink && (
+                    <ExternalLinkCard
+                      post={post}
+                      offlineMode={offlineMode || isBrowserOffline}
+                    />
+                  )}
+
+                  {!isCompact && !hasPlayableVideo && !externalEmbed && !isExtLink && post.mediaUrls.length > 1 && (
                     <GalleryCarousel
                       images={post.mediaUrls}
                       title={post.title}
@@ -626,7 +658,7 @@ export function FeedView({
                     />
                   )}
 
-                  {!isCompact && !hasPlayableVideo && post.mediaUrls.length === 1 && heroUrl && (
+                  {!isCompact && !hasPlayableVideo && !externalEmbed && !isExtLink && post.mediaUrls.length === 1 && heroUrl && (
                     <div class="rd-card-media">
                       <OfflineImg
                         class="rd-card-img"
@@ -658,7 +690,7 @@ export function FeedView({
                     </div>
                   )}
 
-                  {!isCompact && !hasPlayableVideo && !heroUrl && post.bodyPreviewText && (
+                  {!isCompact && !hasPlayableVideo && !externalEmbed && !isExtLink && !heroUrl && post.bodyPreviewText && (
                     <p class="rd-post-excerpt">{post.bodyPreviewText}</p>
                   )}
 
@@ -685,7 +717,19 @@ export function FeedView({
                     >
                       {isSaved ? '★ Saved' : '☆ Save'}
                     </button>
-                    {post.domain && !post.domain.includes('reddit.com') && post.contentHref && (
+                    <button
+                      type="button"
+                      class="rd-btn sm ghost"
+                      style={`min-height: 24px; padding: 0 6px; font-size: 13px; color: ${
+                        copiedPostId === post.id ? 'var(--sticky)' : 'var(--text-muted)'
+                      };`}
+                      onClick={(e) => void handleSharePost(e, post)}
+                      title="Share link"
+                      aria-label="Share link"
+                    >
+                      {copiedPostId === post.id ? '✓ Copied' : '↗ Share'}
+                    </button>
+                    {isCompact && post.domain && !post.domain.includes('reddit.com') && post.contentHref && (
                       <a
                         href={post.contentHref}
                         target="_blank"
