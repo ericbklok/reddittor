@@ -329,4 +329,36 @@ describe('parseThreadFromDocument', () => {
     expect(child.isOP).toBe(true);
     expect(child.bodyText).toBe('OP reply to deleted parent');
   });
+
+  it('extracts POST method, hidden cursor input, and faceplate-number count from Shreddit more-comments partials', () => {
+    const html = `
+      <main>
+        <shreddit-comment thingid="t1_a" author="alice" depth="0" score="12">
+          <div slot="comment"><p>Top comment</p></div>
+          <faceplate-partial src="/svc/shreddit/more-comments/AskAChinese/t3_1yol15f?sort=CONFIDENCE&amp;startingDepth=1" method="post">
+            <input type="hidden" name="cursor" value="cursor_abc_123">
+            <faceplate-number number="7"></faceplate-number> more replies
+          </faceplate-partial>
+        </shreddit-comment>
+        <template>
+          <shreddit-comment thingid="t1_tpl" author="bob" depth="0" score="4">
+            <div slot="comment"><p>Inside template</p></div>
+          </shreddit-comment>
+        </template>
+      </main>
+    `;
+
+    const thread = parseThreadFromDocument(parseHtml(html));
+    expect(thread.comments).toHaveLength(2);
+    expect(thread.comments[1].id).toBe('t1_tpl');
+    expect(thread.comments[1].bodyText).toBe('Inside template');
+
+    const stub = thread.comments[0].moreStubs[0];
+    expect(stub).toBeDefined();
+    expect(stub.method).toBe('POST');
+    expect(stub.cursor).toBe('cursor_abc_123');
+    expect(stub.label).toBe('7 more replies');
+    expect(stub.parentId).toBe('t1_a');
+    expect(stub.depth).toBe(1);
+  });
 });

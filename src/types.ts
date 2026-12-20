@@ -65,6 +65,8 @@ export interface MoreCommentsStub {
   postPermalink?: string;
   childrenIds?: string[];
   sort?: CommentSort;
+  cursor?: string;
+  method?: 'GET' | 'POST';
 }
 
 export interface CommentNode {

@@ -539,7 +539,7 @@ export async function fetchMoreComments(
   const trace: string[] = [];
   addDebugLog(
     'more:start',
-    `src=${stub.src.slice(0, 60)} parent=${stub.parentId || 'root'} cids=${stub.childrenIds?.length ?? 'none'} depth=${stub.depth}`
+    `src=${stub.src.slice(0, 60)} parent=${stub.parentId || 'root'} cids=${stub.childrenIds?.length ?? 'none'} depth=${stub.depth} method=${stub.method || 'GET'} cursor=${stub.cursor ? 'yes' : 'no'}`
   );
 
   // Case A: "Continue this thread →" stub at deep nesting (childrenIds is EMPTY, parentId is set)
@@ -672,19 +672,31 @@ export async function fetchMoreComments(
     return { comments: [], moreStubs: [] };
   }
 
-  // Tier 3: Shreddit HTML partial (/svc/shreddit/more-comments/...) with partial Accept header
+  // Tier 3: Shreddit HTML partial (/svc/shreddit/more-comments/...)
+  // Shreddit requires POST with form-encoded `cursor=<value>` when a cursor or method="post" is present.
   try {
-    const res = await fetch(toAbsoluteUrl(stub.src), {
-      method: 'GET',
+    const usePost = stub.method === 'POST' || Boolean(stub.cursor);
+    const headers: Record<string, string> = {
+      Accept: 'text/vnd.reddit.partial+html, text/html;q=0.9',
+    };
+    const init: RequestInit = {
+      method: usePost ? 'POST' : 'GET',
       credentials: 'include',
-      headers: {
-        Accept: 'text/vnd.reddit.partial+html, text/html, application/xhtml+xml, */*;q=0.8',
-      },
+      headers,
       signal,
-    });
+    };
+    if (usePost) {
+      headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+      init.body = stub.cursor ? new URLSearchParams({ cursor: stub.cursor }).toString() : '';
+    }
+
+    const res = await fetch(toAbsoluteUrl(stub.src), init);
     const html = await res.text().catch(() => '');
     const snippet = html.slice(0, 120).replace(/\s+/g, ' ');
-    addDebugLog('more:partial', `status=${res.status} bytes=${html.length} src=${stub.src.slice(0, 60)}`);
+    addDebugLog(
+      'more:partial',
+      `status=${res.status} bytes=${html.length} method=${usePost ? 'POST' : 'GET'} src=${stub.src.slice(0, 60)}`
+    );
     trace.push(`partial:${res.status}(${html.length}B)`);
     if (res.ok && html) {
       const doc = parseHtml(html);
@@ -699,9 +711,14 @@ export async function fetchMoreComments(
         `comments=${comments.length} stubs=${topLevelMoreStubs.length}${comments.length === 0 ? ` head=${snippet}` : ''}`
       );
       if (comments.length > 0) {
+        const continuationStubs = topLevelMoreStubs.map((s) => ({
+          ...s,
+          parentId: s.parentId ?? stub.parentId,
+          depth: s.parentId ? s.depth : stub.depth,
+        }));
         return {
           comments: rebaseCommentDepths(comments, stub.depth),
-          moreStubs: topLevelMoreStubs,
+          moreStubs: continuationStubs,
         };
       }
     } else if (!res.ok) {

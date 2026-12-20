@@ -381,18 +381,55 @@ function extractMoreStubs(
     const parentId = ownerComment?.getAttribute('thingid') || undefined;
     const parentDepth = parseOptionalInt(ownerComment?.getAttribute('depth'));
     const depth = parentDepth !== null ? parentDepth + 1 : 0;
-    const label = el.textContent?.trim() || 'Load more replies';
+
+    // Shreddit more-comments partials use method="post" with a hidden <input name="cursor" value="...">
+    const cursorInput = el.querySelector('input[name="cursor"]');
+    const cursor = cursorInput?.getAttribute('value')?.trim() || undefined;
+    const methodAttr = el.getAttribute('method')?.trim().toLowerCase();
+    const method: 'GET' | 'POST' = methodAttr === 'post' || Boolean(cursor) ? 'POST' : 'GET';
+
+    const countAttr = el.querySelector('faceplate-number[number]')?.getAttribute('number')?.trim();
+    const rawText = el.textContent?.replace(/\s+/g, ' ').trim() || '';
+    let label = rawText;
+    if (countAttr && /^\d+$/.test(countAttr)) {
+      if (!rawText || /^more replies$/i.test(rawText)) {
+        label = `${countAttr} more ${countAttr === '1' ? 'reply' : 'replies'}`;
+      } else if (/^more comments$/i.test(rawText) || /^view more comments$/i.test(rawText)) {
+        label = `Load ${countAttr} more ${countAttr === '1' ? 'comment' : 'comments'}`;
+      } else if (!rawText.includes(countAttr)) {
+        label = `${countAttr} ${rawText}`;
+      }
+    }
+    if (!label || label.length > 60) {
+      label = parentId ? 'Load more replies' : 'Load more comments';
+    }
+
+    const cursorTag = cursor ? `-${cursor.slice(0, 12)}` : '';
     stubs.push({
-      id: `more-${idx++}-${src.slice(-16)}`,
+      id: `more-${idx++}${cursorTag}-${src.slice(-16)}`,
       src,
-      label: label.length > 60 ? 'Load more replies' : label,
+      label,
       depth,
       parentId,
       postPermalink,
       linkId,
+      cursor,
+      method,
     });
   }
   return stubs;
+}
+
+function collectElementsIncludingTemplates(root: ParentNode, selector: string): Element[] {
+  const results: Element[] = Array.from(root.querySelectorAll(selector));
+  const templates = root.querySelectorAll('template');
+  for (const tpl of Array.from(templates)) {
+    const content = (tpl as HTMLTemplateElement).content;
+    if (content) {
+      results.push(...collectElementsIncludingTemplates(content, selector));
+    }
+  }
+  return results;
 }
 
 /**
@@ -408,7 +445,7 @@ export function parseCommentsFromDocument(
   comments: CommentNode[];
   topLevelMoreStubs: MoreCommentsStub[];
 } {
-  const allEls = Array.from(doc.querySelectorAll('shreddit-comment'));
+  const allEls = collectElementsIncludingTemplates(doc, 'shreddit-comment');
   const nodeMap = new Map<string, CommentNode>();
   const orderedNodes: CommentNode[] = [];
   const domParentMap = new Map<string, string>();
@@ -438,6 +475,12 @@ export function parseCommentsFromDocument(
 
   // Attach "load more comments" stubs to their owning comment or to top-level
   const allStubs = extractMoreStubs(doc, postPermalink, linkId);
+  for (const tpl of Array.from(doc.querySelectorAll('template'))) {
+    const content = (tpl as HTMLTemplateElement).content;
+    if (content) {
+      allStubs.push(...extractMoreStubs(content, postPermalink, linkId));
+    }
+  }
   const topLevelMoreStubs: MoreCommentsStub[] = [];
   for (const stub of allStubs) {
     if (stub.parentId && nodeMap.has(stub.parentId)) {

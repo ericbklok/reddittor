@@ -145,13 +145,16 @@ export function ThreadView({
           onCacheUpdated();
         });
 
-        // Gently auto-expand up to 2 extra /api/morechildren.json batches without risking 429 rate limits
+        // Auto-expand extra batches (up to 4 for JSON /api/morechildren, up to 8 for Shreddit HTML partials)
         let nextStub = findNextMoreStub(currentComments, currentTopStubs);
         if (nextStub && !controller.signal.aborted) {
           setAutoLoadingMore(true);
           let batches = 0;
+          const isShredditPartial = nextStub.src.includes('/svc/shreddit/more-comments/');
+          const maxBatches = isShredditPartial ? 8 : MAX_AUTO_MORE_BATCHES;
+          const batchDelayMs = isShredditPartial ? 250 : 600;
           const attemptedStubIds = new Set<string>();
-          while (nextStub && batches < MAX_AUTO_MORE_BATCHES && !controller.signal.aborted) {
+          while (nextStub && batches < maxBatches && !controller.signal.aborted) {
             if (attemptedStubIds.has(nextStub.id)) break;
             attemptedStubIds.add(nextStub.id);
             batches += 1;
@@ -162,31 +165,33 @@ export function ThreadView({
                 controller.signal,
                 false
               );
-              if (controller.signal.aborted || fetched.length === 0) break;
-              if (!nextStub.parentId) {
-                currentComments = spliceMoreComments(currentComments, nextStub.id, fetched, undefined);
-                currentTopStubs = [
-                  ...moreStubs.filter((s) => !s.parentId),
-                  ...currentTopStubs.filter((s) => s.id !== nextStub!.id),
-                ];
-              } else {
-                currentComments = spliceMoreComments(
-                  currentComments,
-                  nextStub.id,
-                  fetched,
-                  nextStub.parentId,
-                  moreStubs
-                );
+              if (controller.signal.aborted) break;
+              if (fetched.length > 0) {
+                if (!nextStub.parentId) {
+                  currentComments = spliceMoreComments(currentComments, nextStub.id, fetched, undefined);
+                  currentTopStubs = [
+                    ...moreStubs.filter((s) => !s.parentId),
+                    ...currentTopStubs.filter((s) => s.id !== nextStub!.id),
+                  ];
+                } else {
+                  currentComments = spliceMoreComments(
+                    currentComments,
+                    nextStub.id,
+                    fetched,
+                    nextStub.parentId,
+                    moreStubs
+                  );
+                }
+                setComments(currentComments);
+                setTopLevelMoreStubs(currentTopStubs);
               }
-              setComments(currentComments);
-              setTopLevelMoreStubs(currentTopStubs);
             } catch {
               // Stop auto-expanding on network/rate-limit error; manual buttons remain
               break;
             }
             nextStub = findNextMoreStub(currentComments, currentTopStubs);
             if (nextStub && !controller.signal.aborted) {
-              await new Promise((r) => window.setTimeout(r, 600));
+              await new Promise((r) => window.setTimeout(r, batchDelayMs));
             }
           }
           if (!controller.signal.aborted) {
