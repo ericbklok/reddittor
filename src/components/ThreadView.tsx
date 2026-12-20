@@ -666,6 +666,18 @@ export function ThreadView({
               >
                 🔍
               </button>
+              <button
+                type="button"
+                class="rd-btn sm ghost"
+                onClick={() => {
+                  const text = getDebugLogText() || 'No comment fetches logged yet.';
+                  setStubNotice(text);
+                }}
+                title="Show comment fetch debug log"
+                aria-label="Show comment fetch debug log"
+              >
+                Log
+              </button>
             </div>
 
             {showSearch && (
@@ -678,6 +690,35 @@ export function ThreadView({
                   value={searchQuery}
                   onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value)}
                 />
+              </div>
+            )}
+
+            {stubNotice && (
+              <div
+                style="padding: 10px 12px; background: var(--bg-card); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--nsfw);"
+              >
+                <pre style="margin: 0; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; max-height: 140px; overflow-y: auto; color: var(--text);">
+                  {stubNotice}
+                </pre>
+                <div style="display: flex; gap: 8px;">
+                  <button
+                    type="button"
+                    class="rd-btn sm primary"
+                    onClick={() => {
+                      const text = getDebugLogText() || stubNotice;
+                      void navigator.clipboard?.writeText(text);
+                    }}
+                  >
+                    Copy Debug Log
+                  </button>
+                  <button
+                    type="button"
+                    class="rd-btn sm"
+                    onClick={() => setStubNotice(null)}
+                  >
+                    Dismiss
+                  </button>
+                </div>
               </div>
             )}
 
@@ -720,25 +761,6 @@ export function ThreadView({
               {autoLoadingMore && (
                 <div class="rd-load-more" style="color: var(--text-muted); font-size: 12.5px;">
                   Loading all comments… ({loadedCommentCount} loaded)
-                </div>
-              )}
-
-              {stubNotice && (
-                <div class="rd-load-more" style="flex-direction: column; align-items: center; gap: 6px; color: var(--nsfw); font-size: 12.5px;">
-                  <span>{stubNotice}</span>
-                  <button
-                    type="button"
-                    class="rd-btn sm"
-                    onClick={() => {
-                      const text = getDebugLogText() || stubNotice;
-                      void navigator.clipboard?.writeText(text).then(
-                        () => setStubNotice(`${stubNotice} (copied debug log)`),
-                        () => setStubNotice(text)
-                      );
-                    }}
-                  >
-                    Copy Debug Log
-                  </button>
                 </div>
               )}
 

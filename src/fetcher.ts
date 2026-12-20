@@ -682,7 +682,8 @@ export async function fetchMoreComments(
       },
       signal,
     });
-    const html = res.ok ? await res.text() : '';
+    const html = await res.text().catch(() => '');
+    const snippet = html.slice(0, 120).replace(/\s+/g, ' ');
     addDebugLog('more:partial', `status=${res.status} bytes=${html.length} src=${stub.src.slice(0, 60)}`);
     trace.push(`partial:${res.status}(${html.length}B)`);
     if (res.ok && html) {
@@ -693,13 +694,18 @@ export async function fetchMoreComments(
         stub.postPermalink,
         stub.linkId
       );
-      addDebugLog('more:partial-parsed', `comments=${comments.length} stubs=${topLevelMoreStubs.length}`);
+      addDebugLog(
+        'more:partial-parsed',
+        `comments=${comments.length} stubs=${topLevelMoreStubs.length}${comments.length === 0 ? ` head=${snippet}` : ''}`
+      );
       if (comments.length > 0) {
         return {
           comments: rebaseCommentDepths(comments, stub.depth),
           moreStubs: topLevelMoreStubs,
         };
       }
+    } else if (!res.ok) {
+      addDebugLog('more:partial-err', `status=${res.status} head=${snippet}`);
     }
   } catch (err) {
     if (signal?.aborted) throw err;
