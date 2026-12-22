@@ -285,6 +285,43 @@ describe('parsePostsFromDocument', () => {
     expect(result.posts[0].bodyHtml).toContain('Body text here');
     expect(result.nextPageUrl).toBe('/svc/shreddit/community-more-posts/hot/?after=t3_abc123');
   });
+
+  it('deduplicates gallery-carousel backdrop and preview/i.redd.it variants to one image per slide', () => {
+    const html = `
+      <main>
+        <shreddit-post
+          id="t3_gal1"
+          post-title="Trip photos"
+          author="alice"
+          subreddit-prefixed-name="r/pics"
+          permalink="/r/pics/comments/gal1/trip_photos/"
+          score="120"
+          comment-count="10"
+          post-type="gallery"
+        >
+          <gallery-carousel>
+            <ul>
+              <li>
+                <img role="presentation" src="https://preview.redd.it/trip-photos-v0-abc111.jpg?width=640&auto=webp&s=1" />
+                <img src="https://i.redd.it/abc111.jpg" />
+              </li>
+              <li>
+                <img class="object-cover" src="https://preview.redd.it/trip-photos-v0-def222.jpeg?width=640&auto=webp&s=2" />
+                <img src="https://preview.redd.it/def222.jpeg?width=1080&auto=webp&s=3" />
+              </li>
+            </ul>
+          </gallery-carousel>
+        </shreddit-post>
+      </main>
+    `;
+
+    const result = parsePostsFromDocument(parseHtml(html));
+    expect(result.posts).toHaveLength(1);
+    expect(result.posts[0].mediaUrls).toEqual([
+      'https://i.redd.it/abc111.jpg',
+      'https://preview.redd.it/def222.jpeg?width=1080&auto=webp&s=3',
+    ]);
+  });
 });
 
 describe('parseThreadFromDocument', () => {

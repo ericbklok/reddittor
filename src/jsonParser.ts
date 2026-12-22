@@ -1,4 +1,5 @@
 import { sanitizeRedditHtml } from './sanitize';
+import { mediaAssetKey } from './utils/media';
 import type { CommentNode, CommentSort, FeedPage, MoreCommentsStub, Post, ThreadData } from './types';
 
 interface RedditJsonThing<T = Record<string, unknown>> {
@@ -105,8 +106,10 @@ function extractMediaFromJsonPost(raw: Record<string, unknown>): {
   const seen = new Set<string>();
   const addUrl = (u?: string) => {
     const clean = cleanMediaUrl(u);
-    if (!clean || seen.has(clean) || isLikelyIconUrl(clean)) return;
-    seen.add(clean);
+    if (!clean || isLikelyIconUrl(clean)) return;
+    const key = mediaAssetKey(clean);
+    if (seen.has(key)) return;
+    seen.add(key);
     mediaUrls.push(clean);
   };
 

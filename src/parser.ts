@@ -1,4 +1,5 @@
 import { sanitizeRedditHtml } from './sanitize';
+import { dedupeMediaUrls } from './utils/media';
 import type { CommentNode, FeedPage, MoreCommentsStub, Post, ThreadData } from './types';
 
 function parseOptionalInt(val: string | null | undefined): number | null {
@@ -78,13 +79,41 @@ function pickHighestResFromSrcset(srcset?: string | null): string | null {
   return bestUrl;
 }
 
-function mediaAssetKey(url: string): string {
-  try {
-    const parsed = new URL(url);
-    return `${parsed.hostname}${parsed.pathname}`;
-  } catch {
-    return url.split('?')[0] ?? url;
+function isDecorativeOrBackdropImg(img: Element): boolean {
+  if (img.getAttribute('aria-hidden') === 'true') return true;
+  if ((img.getAttribute('role') || '').toLowerCase() === 'presentation') return true;
+  const cls = (img.getAttribute('class') || '').toLowerCase();
+  const style = (img.getAttribute('style') || '').toLowerCase();
+  const alt = (img.getAttribute('alt') || '').toLowerCase();
+  if (
+    cls.includes('blur') ||
+    cls.includes('bg-blur') ||
+    cls.includes('opacity-30') ||
+    cls.includes('opacity-25') ||
+    cls.includes('opacity-20') ||
+    style.includes('blur(') ||
+    alt.includes('avatar') ||
+    alt.includes('icon')
+  ) {
+    return true;
   }
+  const wAttr = parseOptionalInt(img.getAttribute('width'));
+  const hAttr = parseOptionalInt(img.getAttribute('height'));
+  if (wAttr !== null && hAttr !== null && wAttr > 0 && hAttr > 0 && wAttr < 200 && hAttr < 200) {
+    return true;
+  }
+  return false;
+}
+
+function getBestImgUrl(img: Element): string | null {
+  const raw =
+    pickHighestResFromSrcset(img.getAttribute('srcset') || img.getAttribute('data-lazy-srcset')) ||
+    img.getAttribute('src') ||
+    img.getAttribute('data-lazy-src');
+  if (!raw) return null;
+  const trimmed = raw.replace(/&amp;/g, '&').trim();
+  if (!trimmed || isNonContentImageUrl(trimmed)) return null;
+  return trimmed;
 }
 
 function extractPostMedia(postEl: Element): {
@@ -95,50 +124,53 @@ function extractPostMedia(postEl: Element): {
   videoPosterUrl?: string;
   isGif?: boolean;
 } {
-  const urls: string[] = [];
-  const seenKeys = new Set<string>();
+  const rawUrls: string[] = [];
 
   const addUrl = (raw?: string | null) => {
     if (!raw) return;
     const trimmed = raw.replace(/&amp;/g, '&').trim();
     if (!trimmed || isNonContentImageUrl(trimmed)) return;
-    const key = mediaAssetKey(trimmed);
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
-      urls.push(trimmed);
-    }
+    rawUrls.push(trimmed);
   };
 
   // Only inspect dedicated media containers (never avatars/icons/flairs in the post header)
   const mediaContainer = postEl.querySelector('gallery-carousel, [slot="post-media-container"]');
   if (mediaContainer) {
-    const imgs = mediaContainer.querySelectorAll('img');
-    for (const img of Array.from(imgs)) {
-      const cls = (img.getAttribute('class') || '').toLowerCase();
-      const alt = (img.getAttribute('alt') || '').toLowerCase();
-      // Skip Shreddit's blurred backdrop duplicate images and icon/avatar images
-      if (cls.includes('blur') || cls.includes('bg-blur') || alt.includes('avatar') || alt.includes('icon')) {
-        continue;
+    // Shreddit <gallery-carousel> wraps each slide in an <li> that often contains BOTH
+    // a blurred backdrop <img> and the foreground <img>. Pick at most one foreground image per slide.
+    const gallerySlides =
+      mediaContainer.tagName.toLowerCase() === 'gallery-carousel'
+        ? Array.from(mediaContainer.querySelectorAll('li'))
+        : Array.from(mediaContainer.querySelectorAll('gallery-carousel li'));
+
+    if (gallerySlides.length > 0) {
+      for (const slide of gallerySlides) {
+        const slideUrls = Array.from(slide.querySelectorAll('img'))
+          .filter((img) => !isDecorativeOrBackdropImg(img))
+          .map((img) => getBestImgUrl(img))
+          .filter((u): u is string => Boolean(u));
+        const dedupedSlide = dedupeMediaUrls(slideUrls);
+        if (dedupedSlide[0]) addUrl(dedupedSlide[0]);
       }
-      const wAttr = parseOptionalInt(img.getAttribute('width'));
-      const hAttr = parseOptionalInt(img.getAttribute('height'));
-      if (wAttr !== null && hAttr !== null && wAttr > 0 && hAttr > 0 && wAttr < 200 && hAttr < 200) {
-        continue;
-      }
-      const bestSrc =
-        pickHighestResFromSrcset(img.getAttribute('srcset') || img.getAttribute('data-lazy-srcset')) ||
-        img.getAttribute('src') ||
-        img.getAttribute('data-lazy-src');
-      if (bestSrc) {
-        addUrl(bestSrc);
+    } else {
+      const imgs = mediaContainer.querySelectorAll('img');
+      for (const img of Array.from(imgs)) {
+        if (isDecorativeOrBackdropImg(img)) continue;
+        const bestSrc = getBestImgUrl(img);
+        if (bestSrc) addUrl(bestSrc);
       }
     }
   }
 
+  const urls = dedupeMediaUrls(rawUrls);
+
   // Fallback: content-href pointing directly to an image
   const contentHref = postEl.getAttribute('content-href');
   if (urls.length === 0 && contentHref && /\.(png|jpe?g|gif|webp)(\?|$)/i.test(contentHref)) {
-    addUrl(contentHref);
+    const cleanHref = contentHref.replace(/&amp;/g, '&').trim();
+    if (cleanHref && !isNonContentImageUrl(cleanHref)) {
+      urls.push(cleanHref);
+    }
   }
 
   // Video / GIF player

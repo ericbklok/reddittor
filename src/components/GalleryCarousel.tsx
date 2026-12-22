@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { dedupeMediaUrls } from '../utils/media';
 import { useDoubleTapGuard } from '../utils/touch';
 import { OfflineImg } from './OfflineImg';
 
@@ -32,7 +33,8 @@ export function GalleryCarousel({
   const swipeRef = useRef<SwipeState | null>(null);
   const suppressClickUntilRef = useRef(0);
 
-  const visibleImages = images.filter((u) => !rejectedUrls.has(u));
+  const uniqueImages = useMemo(() => dedupeMediaUrls(images), [images]);
+  const visibleImages = uniqueImages.filter((u) => !rejectedUrls.has(u));
   const safeIndex = visibleImages.length > 0 ? Math.max(0, Math.min(visibleImages.length - 1, index)) : 0;
 
   // Preload the next 2 slides so swiping feels instantaneous
