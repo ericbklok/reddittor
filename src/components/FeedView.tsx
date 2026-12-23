@@ -523,7 +523,9 @@ export function FeedView({
                 class="rd-progress-fill"
                 style={`width: ${Math.min(
                   100,
-                  Math.round((downloadProgress.done / Math.max(1, downloadProgress.total)) * 100)
+                  Math.round(
+                    (downloadProgress.bytesUsed / Math.max(1, downloadProgress.maxBytes)) * 100
+                  )
                 )}%;`}
               />
             </div>

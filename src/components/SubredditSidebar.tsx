@@ -154,7 +154,7 @@ export function SubredditSidebar({
               style="font-size: 11px; color: var(--op-text); text-decoration: none;"
               title="Open cache-busted update page"
             >
-              v0.11.5 ↻
+              v0.11.6 ↻
             </a>
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
@@ -272,7 +272,7 @@ export function SubredditSidebar({
                   style="flex: 1;"
                   onClick={onCancelDownload}
                 >
-                  ⏹ Stop ({downloadProgress.done}/{downloadProgress.total})
+                  ⏹ Stop ({Math.min(100, Math.round((downloadProgress.bytesUsed / Math.max(1, downloadProgress.maxBytes)) * 100))}%)
                 </button>
               ) : (
                 <button
@@ -281,7 +281,7 @@ export function SubredditSidebar({
                   style="flex: 1;"
                   disabled={!canDownloadCurrentFeed}
                   onClick={onDownloadCurrentFeed}
-                  title="Download current feed's posts, comments, and images for offline reading"
+                  title="Download current feed and favorite subreddits to fill your offline cache limit"
                 >
                   ⬇ Download Feed
                 </button>
@@ -307,7 +307,7 @@ export function SubredditSidebar({
               <div class="rd-row" style="font-size: 12px;">
                 <span>Cache Limit</span>
                 <span style="color: var(--text-muted); font-variant-numeric: tabular-nums;">
-                  {formatBytes(offlineStats.totalBytes)} / {prefs.offlineCacheMaxMB} MB
+                  {formatBytes(downloadProgress?.active ? downloadProgress.bytesUsed : offlineStats.totalBytes)} / {prefs.offlineCacheMaxMB} MB
                 </span>
               </div>
               <div class="rd-progress-track">
@@ -316,7 +316,8 @@ export function SubredditSidebar({
                   style={`width: ${Math.min(
                     100,
                     Math.round(
-                      (offlineStats.totalBytes / Math.max(1, prefs.offlineCacheMaxMB * 1024 * 1024)) *
+                      ((downloadProgress?.active ? downloadProgress.bytesUsed : offlineStats.totalBytes) /
+                        Math.max(1, prefs.offlineCacheMaxMB * 1024 * 1024)) *
                         100
                     )
                   )}%;`}

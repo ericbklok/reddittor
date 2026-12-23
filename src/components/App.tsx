@@ -353,14 +353,25 @@ export function App({ onViewOriginalReddit }: AppProps) {
     const controller = new AbortController();
     downloadAbortRef.current = controller;
 
+    let lastStatsRefresh = 0;
     void downloadFeedForOffline({
       feedKey,
       feedTitle,
       posts: currentFeed.posts,
+      feedTarget: isSavedFeed || searchQuery ? undefined : feedTarget,
+      sort,
+      nextPageUrl: currentFeed.nextPageUrl,
+      followedSubreddits: prefs.followedSubreddits,
+      currentSubreddit,
       maxMB: prefs.offlineCacheMaxMB,
       signal: controller.signal,
       onProgress: (progress) => {
         setDownloadProgress(progress);
+        const now = Date.now();
+        if (!progress.active || now - lastStatsRefresh >= 1500) {
+          lastStatsRefresh = now;
+          void refreshOfflineState();
+        }
       },
     }).finally(() => {
       void refreshOfflineState();
