@@ -234,26 +234,11 @@ export function FeedView({
     }
   }, [posts.length, feedKey, offlineMode, isBrowserOffline]);
 
-  const captureTopVisibleAnchor = (el: HTMLElement): { postId: string; viewportTop: number } | null => {
-    const cards = el.querySelectorAll<HTMLElement>('[data-post-id]');
-    const elTop = isSplitPaneScroll ? el.getBoundingClientRect().top : 0;
-    for (const card of Array.from(cards)) {
-      const rect = card.getBoundingClientRect();
-      if (rect.bottom >= elTop + 24 && card.dataset.postId) {
-        return { postId: card.dataset.postId, viewportTop: rect.top };
-      }
-    }
-    return null;
-  };
-
   const recordScrollPosition = () => {
     notifyScrollActivity();
     updateToolbarVisibility();
     const el = scrollRef.current;
     if (!el) return;
-    if (isSplitPaneScroll) {
-      liveSplitAnchorRef.current = captureTopVisibleAnchor(el);
-    }
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
     }
@@ -261,9 +246,16 @@ export function FeedView({
       const cards = el.querySelectorAll<HTMLElement>('[data-post-id]');
       let topPostId: string | undefined;
       if (isSplitPaneScroll) {
+        const elTop = el.getBoundingClientRect().top;
         for (const card of Array.from(cards)) {
           if (card.offsetTop + card.offsetHeight >= el.scrollTop + 8) {
             topPostId = card.dataset.postId;
+            if (topPostId) {
+              liveSplitAnchorRef.current = {
+                postId: topPostId,
+                viewportTop: card.getBoundingClientRect().top - elTop,
+              };
+            }
             break;
           }
         }
@@ -333,7 +325,7 @@ export function FeedView({
   }, [feedKey, loading, posts.length]);
 
   // Anchor the clicked post (or current visible post) at its exact visual Y position
-  // when switching between single-column window scroll and 2-column split pane.
+  // in a single layout pass before paint when switching between single-column and split pane.
   useLayoutEffect(() => {
     if (lastModeRef.current === isSplitPaneScroll) return;
     lastModeRef.current = isSplitPaneScroll;
@@ -384,41 +376,19 @@ export function FeedView({
       }
     };
 
-    // Apply synchronously before first paint so the clicked card never flashes/jumps
+    // Apply synchronously before first paint (feed pane snaps in 1 layout pass with zero reflow loop)
     applyAnchor();
+    anchorRafRef.current = requestAnimationFrame(() => {
+      anchorRafRef.current = null;
+      applyAnchor();
+      clickAnchorRef.current = null;
+    });
 
-    // Keep tracking while .rd-feed-pane animates flex-basis width (~220–360ms),
-    // stopping immediately if the user touches or scrolls manually.
-    let cancelled = false;
-    const stopTracking = () => {
-      cancelled = true;
+    return () => {
       if (anchorRafRef.current !== null) {
         cancelAnimationFrame(anchorRafRef.current);
         anchorRafRef.current = null;
       }
-      clickAnchorRef.current = null;
-      el.removeEventListener('touchstart', stopTracking);
-      el.removeEventListener('wheel', stopTracking);
-      el.removeEventListener('pointerdown', stopTracking);
-    };
-    el.addEventListener('touchstart', stopTracking, { passive: true });
-    el.addEventListener('wheel', stopTracking, { passive: true });
-    el.addEventListener('pointerdown', stopTracking, { passive: true });
-
-    const startTime = performance.now();
-    const tick = () => {
-      if (cancelled) return;
-      applyAnchor();
-      if (performance.now() - startTime < 450) {
-        anchorRafRef.current = requestAnimationFrame(tick);
-      } else {
-        stopTracking();
-      }
-    };
-    anchorRafRef.current = requestAnimationFrame(tick);
-
-    return () => {
-      stopTracking();
     };
   }, [isSplitPaneScroll]);
 

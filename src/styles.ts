@@ -1837,18 +1837,12 @@ export const APP_STYLES = `
 }
 
 @media (min-width: 680px) {
-  .rd-app:not([data-motion="off"]):not(.is-resizing) .rd-feed-pane {
-    transition: flex-basis var(--dur-ui) var(--ease-ui), max-width var(--dur-ui) var(--ease-ui);
-  }
   .rd-app.has-thread:not([data-motion="off"]) .rd-thread-pane {
     animation: rdSplitIn var(--dur-ui) var(--ease-ui) backwards;
   }
 }
 
 @media (max-width: 679px) {
-  .rd-app:not([data-motion="off"]):not(.is-resizing) .rd-feed-pane {
-    transition: flex-basis var(--dur-ui) var(--ease-ui), max-height var(--dur-ui) var(--ease-ui);
-  }
   .rd-app.has-thread:not([data-motion="off"]) .rd-thread-pane {
     animation: rdSplitUp var(--dur-ui) var(--ease-ui) backwards;
   }
