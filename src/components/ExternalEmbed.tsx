@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Post } from '../types';
+import { AUTOPLAY_THRESHOLDS, feedAutoplayCoordinator } from '../utils/autoplayCoordinator';
 import { buildEmbedPlaybackUrl, formatDisplayDomain, type ExternalVideoEmbed } from '../utils/embeds';
 import { OfflineImg } from './OfflineImg';
 
@@ -33,6 +34,7 @@ export function ExternalEmbed({
   const [autoStarted, setAutoStarted] = useState(Boolean(inThread && autoPlayOnScroll));
   const posterUrl = post.mediaUrls[0] || post.thumbnailUrl || embed.thumbnailUrl;
   const domain = formatDisplayDomain(embed.originalUrl, post.domain);
+  const coordId = `feed-embed:${post.id}`;
 
   useEffect(() => {
     if (!autoPlayOnScroll) {
@@ -52,24 +54,36 @@ export function ExternalEmbed({
     const el = stageRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
 
+    feedAutoplayCoordinator.register({
+      id: coordId,
+      ratio: 0,
+      eligible: true,
+      play: () => {
+        setPlaying(true);
+        setAutoStarted(true);
+      },
+      pause: () => {
+        setPlaying(false);
+        setAutoStarted(false);
+      },
+    });
+
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
         if (!entry) return;
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
-          setPlaying(true);
-          setAutoStarted(true);
-        } else if (!entry.isIntersecting || entry.intersectionRatio < 0.2) {
-          setPlaying(false);
-          setAutoStarted(false);
-        }
+        const ratio = entry.isIntersecting ? entry.intersectionRatio : 0;
+        feedAutoplayCoordinator.updateVisibility(coordId, ratio, true);
       },
-      { threshold: [0, 0.2, 0.6] }
+      { threshold: AUTOPLAY_THRESHOLDS }
     );
 
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [autoPlayOnScroll, inThread]);
+    return () => {
+      observer.disconnect();
+      feedAutoplayCoordinator.unregister(coordId);
+    };
+  }, [autoPlayOnScroll, inThread, coordId]);
 
   // iOS Safari requires muted=1 for autoplay without a user gesture; manual taps honor global muteAll
   const iframeSrc = buildEmbedPlaybackUrl(embed, autoStarted ? true : muteAll);
@@ -96,6 +110,9 @@ export function ExternalEmbed({
             class="rd-embed-facade"
             onClick={(e) => {
               e.stopPropagation();
+              if (!inThread) {
+                feedAutoplayCoordinator.claimManualPlay(coordId);
+              }
               setAutoStarted(false);
               setPlaying(true);
             }}

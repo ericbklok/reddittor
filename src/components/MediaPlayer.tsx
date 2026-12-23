@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Post } from '../types';
 import { useTapGuard } from '../utils/touch';
+import { AUTOPLAY_THRESHOLDS, feedAutoplayCoordinator } from '../utils/autoplayCoordinator';
 import {
   getSavedVideoProgress,
   handoffFeedToThread,
@@ -52,6 +53,7 @@ export function MediaPlayer({
   const effectiveMuted = isGif || muteAll;
   const effectiveMutedRef = useRef(effectiveMuted);
   effectiveMutedRef.current = effectiveMuted;
+  const coordId = `feed-video:${post.id}`;
 
   const videoTap = useTapGuard((e) => {
     e.stopPropagation();
@@ -59,6 +61,9 @@ export function MediaPlayer({
     if (!showControls) {
       setShowControls(true);
       if (el && el.paused) {
+        if (!inThread) {
+          feedAutoplayCoordinator.claimManualPlay(coordId);
+        }
         el.muted = effectiveMutedRef.current;
         void el.play().catch(() => {});
       }
@@ -174,35 +179,47 @@ export function MediaPlayer({
       };
     }
 
+    feedAutoplayCoordinator.register({
+      id: coordId,
+      ratio: 0,
+      eligible: !userPausedRef.current && !hasActiveThreadVideo(post.id),
+      play: () => {
+        // Don't double-play in the feed while the thread pane is already playing this same video
+        if (hasActiveThreadVideo(post.id)) return;
+        if (!userPausedRef.current && el.paused) {
+          tryPlay();
+        }
+      },
+      pause: () => {
+        if (!el.paused) {
+          saveVideoProgress(post.id, el.currentTime, true);
+          programmaticPauseRef.current = true;
+          el.pause();
+        }
+      },
+    });
+
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
         if (!entry) return;
 
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.55) {
-          // Don't double-play in the feed while the thread pane is already playing this same video
-          if (hasActiveThreadVideo(post.id)) return;
-          if (!userPausedRef.current && el.paused) {
-            tryPlay();
-          }
-        } else if (!entry.isIntersecting || entry.intersectionRatio < 0.25) {
-          if (!el.paused) {
-            saveVideoProgress(post.id, el.currentTime, true);
-            programmaticPauseRef.current = true;
-            el.pause();
-          }
-          if (!entry.isIntersecting) {
-            userPausedRef.current = false;
-            setShowControls(false);
-          }
+        if (!entry.isIntersecting) {
+          userPausedRef.current = false;
+          setShowControls(false);
         }
+
+        const ratio = entry.isIntersecting ? entry.intersectionRatio : 0;
+        const eligible = !userPausedRef.current && !hasActiveThreadVideo(post.id);
+        feedAutoplayCoordinator.updateVisibility(coordId, ratio, eligible);
       },
-      { threshold: [0, 0.25, 0.55] }
+      { threshold: AUTOPLAY_THRESHOLDS }
     );
 
     observer.observe(el);
     return () => {
       observer.disconnect();
+      feedAutoplayCoordinator.unregister(coordId);
       unregisterFeedVideo(post.id, el);
       if (!el.paused) {
         saveVideoProgress(post.id, el.currentTime, true);
@@ -210,7 +227,7 @@ export function MediaPlayer({
         el.pause();
       }
     };
-  }, [post.id, autoPlayOnScroll, isGif, inThread]);
+  }, [post.id, autoPlayOnScroll, isGif, inThread, coordId]);
 
   const hasSources = Boolean(post.videoHlsUrl || post.videoUrl);
   if (!hasSources) return null;
@@ -242,6 +259,9 @@ export function MediaPlayer({
     if (!el) return;
     if (el.paused) {
       userPausedRef.current = false;
+      if (!inThread) {
+        feedAutoplayCoordinator.claimManualPlay(coordId);
+      }
       el.muted = effectiveMuted;
       void el.play().catch(() => {
         if (!el.muted) {
@@ -251,6 +271,9 @@ export function MediaPlayer({
       });
     } else {
       userPausedRef.current = true;
+      if (!inThread) {
+        feedAutoplayCoordinator.releaseManualPause(coordId);
+      }
       el.pause();
     }
   };
