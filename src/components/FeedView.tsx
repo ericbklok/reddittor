@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { prefetchThread, prefetchThreadNow } from '../fetcher';
 import type { OfflineDownloadProgress } from '../offlineDownloader';
 import { loadScrollBookmarks, saveScrollBookmark } from '../storage';
 import type { DensityMode, FeedSort, Post } from '../types';
@@ -216,8 +217,12 @@ export function FeedView({
     }
   };
 
-  // Preload upcoming post images into browser cache so scrolling feels instant
+  // Preload upcoming post images AND prefetch top 3 posts' comments on initial feed load
   const preloadedImgsRef = useRef<Set<string>>(new Set());
+  const visiblePostsRef = useRef<Post[]>(posts);
+  const offlineRef = useRef(offlineMode || isBrowserOffline);
+  offlineRef.current = offlineMode || isBrowserOffline;
+
   useEffect(() => {
     if (offlineMode || isBrowserOffline || posts.length === 0) return;
     const seen = preloadedImgsRef.current;
@@ -232,7 +237,24 @@ export function FeedView({
       queued += 1;
       if (queued >= 12) break;
     }
+    // Prefetch first 3 posts' comments (push in reverse so post[0] is at front of queue)
+    const initialBatch = posts.slice(0, 3);
+    for (let i = initialBatch.length - 1; i >= 0; i--) {
+      prefetchThread(initialBatch[i], 'best');
+    }
   }, [posts.length, feedKey, offlineMode, isBrowserOffline]);
+
+  const prefetchAroundPostId = (topPostId?: string) => {
+    if (offlineRef.current || !topPostId) return;
+    const list = visiblePostsRef.current;
+    const idx = list.findIndex((p) => p.id === topPostId);
+    if (idx === -1) return;
+    // Queue top visible post + next 2 below it (in reverse so current visible post fetches first)
+    const slice = list.slice(idx, idx + 3);
+    for (let i = slice.length - 1; i >= 0; i--) {
+      prefetchThread(slice[i], 'best');
+    }
+  };
 
   const recordScrollPosition = () => {
     notifyScrollActivity();
@@ -278,6 +300,7 @@ export function FeedView({
           savedAt: Date.now(),
         });
       }
+      prefetchAroundPostId(topPostId);
     }, 180);
   };
 
@@ -422,6 +445,7 @@ export function FeedView({
   const visiblePosts = hideRead && !isSavedFeed
     ? posts.filter((p) => !readPostIds.has(p.id) || p.id === selectedPostId)
     : posts;
+  visiblePostsRef.current = visiblePosts;
 
   const handleSearchForm = (e: Event) => {
     e.preventDefault();
@@ -660,6 +684,11 @@ export function FeedView({
                 class={`rd-post-card${isRead ? ' read' : ''}${isSelected ? ' selected' : ''}${
                   isCompact ? ' compact' : ''
                 }`}
+                onPointerDown={() => {
+                  if (!offlineMode && !isBrowserOffline) {
+                    prefetchThreadNow(post, 'best');
+                  }
+                }}
                 onClick={(e) => {
                   const cardEl = e.currentTarget as HTMLElement;
                   const top = cardEl.getBoundingClientRect().top;

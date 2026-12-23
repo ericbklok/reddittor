@@ -9,10 +9,10 @@ import {
 } from './parser';
 import type { CommentNode, CommentSort, FeedPage, FeedSort, MoreCommentsStub, Post, ThreadData } from './types';
 
-const THREAD_CACHE_TTL_MS = 3 * 60 * 1000;
-const THREAD_CACHE_MAX = 24;
+const THREAD_CACHE_TTL_MS = 5 * 60 * 1000;
+const THREAD_CACHE_MAX = 48;
 const threadMemoryCache = new Map<string, { data: ThreadData; fetchedAt: number }>();
-const inflightThreadPrefetches = new Set<string>();
+const inflightThreadRequests = new Map<string, Promise<ThreadData>>();
 
 function threadCacheKey(postId: string, sort: CommentSort): string {
   return `${postId}::${sort}`;
@@ -154,9 +154,14 @@ export function buildThreadCommentsUrl(post: Post, sort: CommentSort): string {
 }
 
 let jsonRateLimitUntil = 0;
+let jsonForbiddenUntil = 0;
 
 export function isJsonRateLimited(): boolean {
   return Date.now() < jsonRateLimitUntil;
+}
+
+function isJsonForbidden(): boolean {
+  return Date.now() < jsonForbiddenUntil;
 }
 
 function buildJsonThreadUrl(post: Post, sort: CommentSort): string {
@@ -327,36 +332,96 @@ export async function searchPosts(
   };
 }
 
-export async function fetchThread(
+async function fetchShredditCommentsPartial(
   post: Post,
-  sort: CommentSort = 'best',
+  sort: CommentSort,
+  signal?: AbortSignal
+): Promise<ThreadData | null> {
+  const match = post.permalink.match(/^\/r\/([^/]+)\/comments\/([A-Za-z0-9]+)/i);
+  if (!match) return null;
+  const [, sub, postId] = match;
+  try {
+    const partialUrl = `/svc/shreddit/comments/r/${encodeURIComponent(sub)}/t3_${encodeURIComponent(postId)}?sort=${encodeURIComponent(sort)}`;
+    const res = await fetch(toAbsoluteUrl(partialUrl), {
+      method: 'GET',
+      credentials: 'include',
+      headers: {
+        Accept: 'text/vnd.reddit.partial+html, text/html;q=0.9',
+      },
+      signal,
+    });
+    if (res.status === 429) {
+      const retrySec = Number(res.headers.get('retry-after')) || 30;
+      jsonRateLimitUntil = Date.now() + Math.min(120, Math.max(15, retrySec)) * 1000;
+      return null;
+    }
+    if (!res.ok) return null;
+    const html = await res.text();
+    const partialDoc = parseHtml(html);
+    const partialComments = parseCommentsFromDocument(
+      partialDoc,
+      post.author,
+      post.permalink,
+      post.id
+    );
+    addDebugLog(
+      'thread:partial',
+      `status=${res.status} top=${partialComments.comments.length} topMore=${partialComments.topLevelMoreStubs.length}`
+    );
+    return {
+      post,
+      comments: partialComments.comments,
+      topLevelMoreStubs: partialComments.topLevelMoreStubs,
+    };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return null;
+  }
+}
+
+async function fetchThreadUncached(
+  post: Post,
+  sort: CommentSort,
   signal?: AbortSignal
 ): Promise<ThreadData> {
-  const cached = getCachedThreadMemory(post.id, sort);
-  if (cached) return cached;
+  const needsPostMeta = post.title === 'Loading post…';
 
   // Tier 1: Same-origin Reddit JSON thread + full nested comment tree (up to 500 + more stubs)
-  const jsonUrl = buildJsonThreadUrl(post, sort);
-  const jsonRes = await fetchJsonSafe(jsonUrl, signal);
-  addDebugLog('thread:json', `status=${jsonRes.status} ok=${jsonRes.ok} url=${jsonUrl}`);
-  if (jsonRes.ok && jsonRes.data) {
-    const parsedJson = parseJsonThreadResponse(jsonRes.data, post, sort);
-    if (
-      parsedJson &&
-      (parsedJson.comments.length > 0 ||
-        (parsedJson.post?.commentCount ?? post.commentCount ?? 1) === 0 ||
-        Boolean(parsedJson.post && post.title === 'Loading post…'))
-    ) {
-      addDebugLog(
-        'thread:json-ok',
-        `top=${parsedJson.comments.length} topMore=${parsedJson.topLevelMoreStubs.length}`
-      );
-      putCachedThreadMemory(post.id, sort, parsedJson);
-      return parsedJson;
+  if (!isJsonRateLimited() && !isJsonForbidden()) {
+    const jsonUrl = buildJsonThreadUrl(post, sort);
+    const jsonRes = await fetchJsonSafe(jsonUrl, signal);
+    addDebugLog('thread:json', `status=${jsonRes.status} ok=${jsonRes.ok} url=${jsonUrl}`);
+    if (jsonRes.status === 403) {
+      jsonForbiddenUntil = Date.now() + 5 * 60 * 1000;
+    }
+    if (jsonRes.ok && jsonRes.data) {
+      const parsedJson = parseJsonThreadResponse(jsonRes.data, post, sort);
+      if (
+        parsedJson &&
+        (parsedJson.comments.length > 0 ||
+          (parsedJson.post?.commentCount ?? post.commentCount ?? 1) === 0 ||
+          Boolean(parsedJson.post && needsPostMeta))
+      ) {
+        addDebugLog(
+          'thread:json-ok',
+          `top=${parsedJson.comments.length} topMore=${parsedJson.topLevelMoreStubs.length}`
+        );
+        putCachedThreadMemory(post.id, sort, parsedJson);
+        return parsedJson;
+      }
     }
   }
 
-  // Tier 2: Shreddit HTML thread + /svc/shreddit/comments partial fallback (not cached in memory so JSON retries later)
+  // Tier 2a: Lightweight Shreddit comments partial (1 fast round-trip when .json is 403 on iPhone)
+  if (!needsPostMeta) {
+    const partial = await fetchShredditCommentsPartial(post, sort, signal);
+    if (partial && (partial.comments.length > 0 || (post.commentCount ?? 1) === 0)) {
+      putCachedThreadMemory(post.id, sort, partial);
+      return partial;
+    }
+  }
+
+  // Tier 2b: Full Shreddit HTML thread page (used for deep links needing post metadata or empty partials)
   const url = buildThreadCommentsUrl(post, sort);
   const { doc, status: htmlStatus } = await fetchHtmlDocument(url, signal);
   const parsed = parseThreadFromDocument(doc, post);
@@ -365,60 +430,129 @@ export async function fetchThread(
     `status=${htmlStatus} top=${parsed.comments.length} topMore=${parsed.topLevelMoreStubs.length}`
   );
 
-  if (parsed.comments.length === 0 && (post.commentCount ?? 1) > 0) {
-    const match = post.permalink.match(/^\/r\/([^/]+)\/comments\/([A-Za-z0-9]+)/i);
-    if (match) {
-      const [, sub, postId] = match;
-      try {
-        const partialUrl = `/svc/shreddit/comments/r/${encodeURIComponent(sub)}/t3_${encodeURIComponent(postId)}?sort=${encodeURIComponent(sort)}`;
-        const { doc: partialDoc, status: pStatus } = await fetchHtmlDocument(partialUrl, signal);
-        const partialComments = parseCommentsFromDocument(
-          partialDoc,
-          parsed.post?.author ?? post.author,
-          parsed.post?.permalink ?? post.permalink,
-          parsed.post?.id ?? post.id
-        );
-        addDebugLog(
-          'thread:partial',
-          `status=${pStatus} top=${partialComments.comments.length} topMore=${partialComments.topLevelMoreStubs.length}`
-        );
-        return {
-          post: parsed.post ?? post,
-          comments: partialComments.comments,
-          topLevelMoreStubs: partialComments.topLevelMoreStubs,
-        };
-      } catch {
-        // Return whatever we already parsed
+  if (parsed.comments.length === 0 && (parsed.post?.commentCount ?? post.commentCount ?? 1) > 0) {
+    const partial = await fetchShredditCommentsPartial(parsed.post ?? post, sort, signal);
+    if (partial) {
+      const merged: ThreadData = {
+        post: parsed.post ?? post,
+        comments: partial.comments,
+        topLevelMoreStubs: partial.topLevelMoreStubs,
+      };
+      if (merged.comments.length > 0) {
+        putCachedThreadMemory(post.id, sort, merged);
       }
+      return merged;
     }
   }
 
+  if (parsed.comments.length > 0 || (parsed.post?.commentCount ?? post.commentCount ?? 1) === 0) {
+    putCachedThreadMemory(post.id, sort, parsed);
+  }
   return parsed;
 }
 
+export async function fetchThread(
+  post: Post,
+  sort: CommentSort = 'best',
+  signal?: AbortSignal
+): Promise<ThreadData> {
+  const cached = getCachedThreadMemory(post.id, sort);
+  if (cached) return cached;
+
+  const key = threadCacheKey(post.id, sort);
+  const existing = inflightThreadRequests.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = fetchThreadUncached(post, sort, signal).finally(() => {
+    if (inflightThreadRequests.get(key) === promise) {
+      inflightThreadRequests.delete(key);
+    }
+  });
+  inflightThreadRequests.set(key, promise);
+  return promise;
+}
+
+const PREFETCH_QUEUE_MAX = 4;
+const PREFETCH_GAP_MS = 320;
+const prefetchQueue: Array<{ post: Post; sort: CommentSort }> = [];
+let prefetchRunning = false;
+
+function runPrefetchQueue(): void {
+  if (prefetchRunning) return;
+  const next = prefetchQueue.shift();
+  if (!next) return;
+
+  if (isJsonRateLimited()) {
+    prefetchQueue.length = 0;
+    return;
+  }
+
+  const { post, sort } = next;
+  const key = threadCacheKey(post.id, sort);
+  if (getCachedThreadMemory(post.id, sort) || inflightThreadRequests.has(key)) {
+    runPrefetchQueue();
+    return;
+  }
+
+  prefetchRunning = true;
+  const promise = fetchThreadUncached(post, sort)
+    .catch(() => ({ post, comments: [], topLevelMoreStubs: [] }))
+    .finally(() => {
+      if (inflightThreadRequests.get(key) === promise) {
+        inflightThreadRequests.delete(key);
+      }
+      window.setTimeout(() => {
+        prefetchRunning = false;
+        runPrefetchQueue();
+      }, PREFETCH_GAP_MS);
+    });
+  inflightThreadRequests.set(key, promise);
+}
+
 /**
- * Quietly prefetch a post's thread JSON into memory so tapping it opens comments instantaneously.
+ * Queue a post's thread comments for polite background prefetching (1 in-flight at a time,
+ * newest-first, max 4 queued) so tapping a visible post opens comments instantaneously.
  */
 export function prefetchThread(post: Post, sort: CommentSort = 'best'): void {
   if (isJsonRateLimited()) return;
+  if (post.commentCount === 0) return;
   const key = threadCacheKey(post.id, sort);
-  if (getCachedThreadMemory(post.id, sort) || inflightThreadPrefetches.has(key)) return;
-  inflightThreadPrefetches.add(key);
-  void fetchJsonSafe(buildJsonThreadUrl(post, sort))
-    .then((jsonRes) => {
-      if (jsonRes.ok && jsonRes.data) {
-        const parsed = parseJsonThreadResponse(jsonRes.data, post, sort);
-        if (parsed) {
-          putCachedThreadMemory(post.id, sort, parsed);
-        }
-      }
-    })
-    .catch(() => {
-      // Prefetch is best-effort
-    })
+  if (getCachedThreadMemory(post.id, sort) || inflightThreadRequests.has(key)) return;
+
+  const existingIdx = prefetchQueue.findIndex(
+    (item) => item.post.id === post.id && item.sort === sort
+  );
+  if (existingIdx !== -1) {
+    prefetchQueue.splice(existingIdx, 1);
+  }
+  // Put newest visible posts at the front and drop stale scrolled-past items
+  prefetchQueue.unshift({ post, sort });
+  if (prefetchQueue.length > PREFETCH_QUEUE_MAX) {
+    prefetchQueue.length = PREFETCH_QUEUE_MAX;
+  }
+  runPrefetchQueue();
+}
+
+/**
+ * Immediately start prefetching a post's comments (used on pointerdown/touchstart
+ * for a free ~100ms head start before the click event fires).
+ */
+export function prefetchThreadNow(post: Post, sort: CommentSort = 'best'): void {
+  if (isJsonRateLimited()) return;
+  if (post.commentCount === 0) return;
+  const key = threadCacheKey(post.id, sort);
+  if (getCachedThreadMemory(post.id, sort) || inflightThreadRequests.has(key)) return;
+
+  const promise = fetchThreadUncached(post, sort)
+    .catch(() => ({ post, comments: [], topLevelMoreStubs: [] }))
     .finally(() => {
-      inflightThreadPrefetches.delete(key);
+      if (inflightThreadRequests.get(key) === promise) {
+        inflightThreadRequests.delete(key);
+      }
     });
+  inflightThreadRequests.set(key, promise);
 }
 
 function rebaseCommentDepths(nodes: CommentNode[], baseDepth: number): CommentNode[] {
