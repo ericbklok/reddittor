@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { OfflineDownloadProgress } from '../offlineDownloader';
 import { loadScrollBookmarks, saveScrollBookmark } from '../storage';
 import type { DensityMode, FeedSort, Post } from '../types';
@@ -138,6 +138,9 @@ export function FeedView({
   const loadMoreRef = useRef(onLoadMore);
   loadMoreRef.current = onLoadMore;
   const lastModeRef = useRef<boolean>(false);
+  const clickAnchorRef = useRef<{ postId: string; viewportTop: number } | null>(null);
+  const liveSplitAnchorRef = useRef<{ postId: string; viewportTop: number } | null>(null);
+  const anchorRafRef = useRef<number | null>(null);
 
   const [showSearchBar, setShowSearchBar] = useState(Boolean(searchQuery));
   const [searchDraft, setSearchDraft] = useState(searchQuery);
@@ -231,11 +234,26 @@ export function FeedView({
     }
   }, [posts.length, feedKey, offlineMode, isBrowserOffline]);
 
+  const captureTopVisibleAnchor = (el: HTMLElement): { postId: string; viewportTop: number } | null => {
+    const cards = el.querySelectorAll<HTMLElement>('[data-post-id]');
+    const elTop = isSplitPaneScroll ? el.getBoundingClientRect().top : 0;
+    for (const card of Array.from(cards)) {
+      const rect = card.getBoundingClientRect();
+      if (rect.bottom >= elTop + 24 && card.dataset.postId) {
+        return { postId: card.dataset.postId, viewportTop: rect.top };
+      }
+    }
+    return null;
+  };
+
   const recordScrollPosition = () => {
     notifyScrollActivity();
     updateToolbarVisibility();
     const el = scrollRef.current;
     if (!el) return;
+    if (isSplitPaneScroll) {
+      liveSplitAnchorRef.current = captureTopVisibleAnchor(el);
+    }
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
     }
@@ -314,14 +332,94 @@ export function FeedView({
     restoreSavedPosition();
   }, [feedKey, loading, posts.length]);
 
-  // Sync scroll position smoothly when switching between single-column window scroll and split pane
-  useEffect(() => {
+  // Anchor the clicked post (or current visible post) at its exact visual Y position
+  // when switching between single-column window scroll and 2-column split pane.
+  useLayoutEffect(() => {
     if (lastModeRef.current === isSplitPaneScroll) return;
     lastModeRef.current = isSplitPaneScroll;
     setShowQuickPill(false);
-    if (posts.length > 0) {
-      restoreSavedPosition();
+
+    if (anchorRafRef.current !== null) {
+      cancelAnimationFrame(anchorRafRef.current);
+      anchorRafRef.current = null;
     }
+
+    const el = scrollRef.current;
+    if (!el || posts.length === 0) return;
+
+    const anchor = isSplitPaneScroll
+      ? clickAnchorRef.current ??
+        (selectedPostId ? { postId: selectedPostId, viewportTop: 80 } : null)
+      : liveSplitAnchorRef.current ??
+        clickAnchorRef.current ??
+        (selectedPostId ? { postId: selectedPostId, viewportTop: 80 } : null);
+
+    if (!anchor) {
+      restoreSavedPosition();
+      return;
+    }
+
+    const applyAnchor = () => {
+      const card = el.querySelector(
+        `[data-post-id="${CSS.escape(anchor.postId)}"]`
+      ) as HTMLElement | null;
+      if (!card) return;
+
+      if (isSplitPaneScroll) {
+        const elRect = el.getBoundingClientRect();
+        const maxTargetTop = Math.max(elRect.top + 8, elRect.bottom - 120);
+        const minTargetTop = Math.min(elRect.top - card.offsetHeight + 80, elRect.top + 8);
+        const targetTop = Math.max(minTargetTop, Math.min(anchor.viewportTop, maxTargetTop));
+        const delta = card.getBoundingClientRect().top - targetTop;
+        if (Math.abs(delta) > 0.5) {
+          el.scrollTop = Math.max(0, el.scrollTop + delta);
+        }
+        scrollDirRef.current = { lastY: el.scrollTop, accum: 0 };
+        liveSplitAnchorRef.current = { postId: anchor.postId, viewportTop: card.getBoundingClientRect().top };
+      } else {
+        const clampedTop = Math.max(-card.offsetHeight + 80, Math.min(anchor.viewportTop, window.innerHeight - 120));
+        const nextY = Math.max(0, card.getBoundingClientRect().top + window.scrollY - clampedTop);
+        window.scrollTo(0, nextY);
+        scrollDirRef.current = { lastY: nextY, accum: 0 };
+      }
+    };
+
+    // Apply synchronously before first paint so the clicked card never flashes/jumps
+    applyAnchor();
+
+    // Keep tracking while .rd-feed-pane animates flex-basis width (~220–360ms),
+    // stopping immediately if the user touches or scrolls manually.
+    let cancelled = false;
+    const stopTracking = () => {
+      cancelled = true;
+      if (anchorRafRef.current !== null) {
+        cancelAnimationFrame(anchorRafRef.current);
+        anchorRafRef.current = null;
+      }
+      clickAnchorRef.current = null;
+      el.removeEventListener('touchstart', stopTracking);
+      el.removeEventListener('wheel', stopTracking);
+      el.removeEventListener('pointerdown', stopTracking);
+    };
+    el.addEventListener('touchstart', stopTracking, { passive: true });
+    el.addEventListener('wheel', stopTracking, { passive: true });
+    el.addEventListener('pointerdown', stopTracking, { passive: true });
+
+    const startTime = performance.now();
+    const tick = () => {
+      if (cancelled) return;
+      applyAnchor();
+      if (performance.now() - startTime < 450) {
+        anchorRafRef.current = requestAnimationFrame(tick);
+      } else {
+        stopTracking();
+      }
+    };
+    anchorRafRef.current = requestAnimationFrame(tick);
+
+    return () => {
+      stopTracking();
+    };
   }, [isSplitPaneScroll]);
 
   // Infinite scroll: trigger onLoadMore smoothly 400px before bottom
@@ -592,7 +690,15 @@ export function FeedView({
                 class={`rd-post-card${isRead ? ' read' : ''}${isSelected ? ' selected' : ''}${
                   isCompact ? ' compact' : ''
                 }`}
-                onClick={() => onSelectPost(post)}
+                onClick={(e) => {
+                  const cardEl = e.currentTarget as HTMLElement;
+                  const top = cardEl.getBoundingClientRect().top;
+                  clickAnchorRef.current = { postId: post.id, viewportTop: top };
+                  if (isSplitPaneScroll) {
+                    liveSplitAnchorRef.current = { postId: post.id, viewportTop: top };
+                  }
+                  onSelectPost(post);
+                }}
               >
                 <div class="rd-post-main">
                   <div class="rd-post-meta">
