@@ -58,26 +58,51 @@ export function ExternalEmbed({
     }
 
     const el = stageRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
+    if (!el) return;
 
-    // Trigger independently once the video reaches slightly below the center of the screen
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (!entry) return;
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.1) {
-          setPlaying(true);
-          setAutoStarted(true);
-        } else if (!entry.isIntersecting) {
-          setPlaying(false);
-          setAutoStarted(false);
-        }
-      },
-      { rootMargin: '0px 0px -35% 0px', threshold: [0, 0.1, 0.25, 0.5] }
-    );
+    const checkEmbedVisibility = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.height <= 0 || rect.width <= 0) return;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+      const inPlayZone = rect.bottom > 40 && rect.top < vh * 0.68;
+      const outOfView = rect.bottom <= 0 || rect.top >= vh || rect.top >= vh * 0.78;
+      if (inPlayZone) {
+        setPlaying(true);
+        setAutoStarted(true);
+      } else if (outOfView) {
+        setPlaying(false);
+        setAutoStarted(false);
+      }
+    };
 
-    observer.observe(el);
-    return () => observer.disconnect();
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(() => checkEmbedVisibility(), {
+            threshold: [0, 0.1, 0.25, 0.5, 0.75, 1],
+          })
+        : null;
+    observer?.observe(el);
+
+    let scrollTimer: number | null = null;
+    const onScrollCheck = () => {
+      if (scrollTimer !== null) return;
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = null;
+        checkEmbedVisibility();
+      }, 120);
+    };
+    const scrollParent = el.closest('.rd-scroll');
+    window.addEventListener('scroll', onScrollCheck, { passive: true });
+    scrollParent?.addEventListener('scroll', onScrollCheck, { passive: true });
+
+    checkEmbedVisibility();
+
+    return () => {
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+      window.removeEventListener('scroll', onScrollCheck);
+      scrollParent?.removeEventListener('scroll', onScrollCheck);
+      observer?.disconnect();
+    };
   }, [autoPlayOnScroll, inThread, post.id]);
 
   // iOS Safari requires muted=1 for autoplay without a user gesture; manual taps honor global muteAll

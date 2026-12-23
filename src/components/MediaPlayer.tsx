@@ -41,10 +41,12 @@ export function MediaPlayer({
   showTimeline = true,
   inThread = false,
 }: MediaPlayerProps) {
+  const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const userPausedRef = useRef(false);
   const programmaticPauseRef = useRef(false);
   const inZoneRef = useRef(false);
+  const [shouldMountVideo, setShouldMountVideo] = useState(inThread);
   const [showControls, setShowControls] = useState(false);
   const showControlsRef = useRef(false);
   showControlsRef.current = showControls;
@@ -78,6 +80,7 @@ export function MediaPlayer({
       if (!el.muted) {
         el.defaultMuted = true;
         el.muted = true;
+        el.setAttribute('muted', '');
         void el.play().catch(() => {});
       }
     });
@@ -102,15 +105,65 @@ export function MediaPlayer({
     setHasFirstFrame(false);
   }, [post.id]);
 
+  // Proximity-mount <video> only when within ±900px of the viewport.
+  // iOS/iPadOS Safari has a strict hardware AVPlayer decoder limit — unmounting far
+  // off-screen <video> elements frees decoder slots so videos ALWAYS autoplay reliably.
+  useEffect(() => {
+    if (inThread) {
+      setShouldMountVideo(true);
+      return;
+    }
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const checkImmediate = () => {
+      const rect = stage.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight || 900;
+      if (rect.bottom > -900 && rect.top < vh + 900) {
+        setShouldMountVideo(true);
+      }
+    };
+    checkImmediate();
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setShouldMountVideo(true);
+      return;
+    }
+
+    const proxObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting) {
+          setShouldMountVideo(true);
+        } else {
+          setShouldMountVideo(false);
+          setHasFirstFrame(false);
+          setIsPaused(true);
+        }
+      },
+      { rootMargin: '900px 0px 900px 0px', threshold: 0 }
+    );
+    proxObserver.observe(stage);
+    return () => proxObserver.disconnect();
+  }, [inThread, post.id]);
+
   // Immediately sync muted state on mounted video elements
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
     el.muted = effectiveMuted;
-  }, [effectiveMuted]);
+    if (effectiveMuted) {
+      el.defaultMuted = true;
+      el.setAttribute('muted', '');
+    } else {
+      el.removeAttribute('muted');
+    }
+  }, [effectiveMuted, shouldMountVideo]);
 
   // Register video instance and handle reliable scroll-triggered autoplay in the feed.
   useEffect(() => {
+    if (!shouldMountVideo) return;
     const el = videoRef.current;
     if (!el) return;
 
@@ -118,10 +171,28 @@ export function MediaPlayer({
     el.playsInline = true;
     el.setAttribute('playsinline', '');
     el.setAttribute('webkit-playsinline', 'true');
+    if (effectiveMutedRef.current) {
+      el.defaultMuted = true;
+      el.muted = true;
+      el.setAttribute('muted', '');
+    }
 
+    let loadKicked = false;
     const tryPlay = () => {
       if (!el.isConnected) return;
+      if (el.readyState === 0 && !loadKicked) {
+        loadKicked = true;
+        try {
+          el.load();
+        } catch {
+          // ignore
+        }
+      }
       el.muted = effectiveMutedRef.current;
+      if (el.muted) {
+        el.defaultMuted = true;
+        el.setAttribute('muted', '');
+      }
       const playPromise = el.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         void playPromise.catch(() => {
@@ -130,6 +201,7 @@ export function MediaPlayer({
           if (!el.muted) {
             el.defaultMuted = true;
             el.muted = true;
+            el.setAttribute('muted', '');
             void el.play().catch(() => {});
           }
         });
@@ -206,6 +278,22 @@ export function MediaPlayer({
     // Feed card video
     registerFeedVideo(post.id, el);
 
+    // Restore saved timestamp if this video was previously unmounted off-screen
+    const saved = getSavedVideoProgress(post.id);
+    if (saved && saved.time > 0.15) {
+      const onFeedMeta = () => {
+        try {
+          if (Math.abs(el.currentTime - saved.time) > 0.3) {
+            el.currentTime = saved.time;
+          }
+        } catch {
+          // ignore
+        }
+      };
+      if (el.readyState >= 1) onFeedMeta();
+      else el.addEventListener('loadedmetadata', onFeedMeta, { once: true });
+    }
+
     if (!autoPlayOnScroll && !isGif) {
       inZoneRef.current = false;
       return () => {
@@ -220,40 +308,77 @@ export function MediaPlayer({
       }
     };
 
-    // Retry play if Safari finishes loading HLS/MP4 metadata or frames after scrolling into view
-    el.addEventListener('loadeddata', attemptAutoPlay);
-    el.addEventListener('canplay', attemptAutoPlay);
+    // Deterministic viewport geometry check:
+    // Start playing as soon as the video reaches slightly below screen center (top < 68% of viewport)
+    // and keep playing until it scrolls out of view, regardless of any other videos playing.
+    const checkAndSyncPlayback = () => {
+      const stage = stageRef.current;
+      if (!stage || !el.isConnected) return;
+      const rect = stage.getBoundingClientRect();
+      if (rect.height <= 0 || rect.width <= 0) return;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+      const inPlayZone = rect.bottom > 40 && rect.top < vh * 0.68;
+      const completelyOut = rect.bottom <= 0 || rect.top >= vh;
+      inZoneRef.current = inPlayZone;
 
-    // Simple trigger zone: top 0% down to ~65% of the screen (slightly lower than center).
-    // Starts playing independently regardless of whether other videos are playing.
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (!entry) return;
-
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.1) {
-          inZoneRef.current = true;
-          attemptAutoPlay();
-        } else if (!entry.isIntersecting) {
-          inZoneRef.current = false;
-          if (!el.paused) {
-            saveVideoProgress(post.id, el.currentTime, true);
-            programmaticPauseRef.current = true;
-            el.pause();
-          }
+      if (inPlayZone) {
+        attemptAutoPlay();
+      } else if (completelyOut || rect.top >= vh * 0.78 || rect.bottom <= 20) {
+        if (!el.paused) {
+          saveVideoProgress(post.id, el.currentTime, true);
+          programmaticPauseRef.current = true;
+          el.pause();
+        }
+        if (completelyOut) {
           userPausedRef.current = false;
           setShowControls(false);
         }
-      },
-      { rootMargin: '0px 0px -35% 0px', threshold: [0, 0.1, 0.25, 0.5] }
-    );
+      }
+    };
 
-    observer.observe(el);
+    // Retry play whenever Safari finishes loading metadata or frames while in zone
+    el.addEventListener('loadedmetadata', attemptAutoPlay);
+    el.addEventListener('loadeddata', attemptAutoPlay);
+    el.addEventListener('canplay', attemptAutoPlay);
+
+    // Observe stage visibility AND listen to throttled scroll events (handles Shadow DOM + split-pane + momentum scroll)
+    const stage = stageRef.current;
+    const observer =
+      stage && typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(() => checkAndSyncPlayback(), {
+            threshold: [0, 0.1, 0.25, 0.5, 0.75, 1],
+          })
+        : null;
+    if (observer && stage) {
+      observer.observe(stage);
+    }
+
+    let scrollTimer: number | null = null;
+    const onScrollCheck = () => {
+      if (scrollTimer !== null) return;
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = null;
+        checkAndSyncPlayback();
+      }, 110);
+    };
+    const scrollParent = stage?.closest('.rd-scroll') ?? null;
+    window.addEventListener('scroll', onScrollCheck, { passive: true });
+    scrollParent?.addEventListener('scroll', onScrollCheck, { passive: true });
+
+    // Immediate check on mount + next frame
+    checkAndSyncPlayback();
+    const rafId = requestAnimationFrame(checkAndSyncPlayback);
+
     return () => {
       inZoneRef.current = false;
+      cancelAnimationFrame(rafId);
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+      window.removeEventListener('scroll', onScrollCheck);
+      scrollParent?.removeEventListener('scroll', onScrollCheck);
+      el.removeEventListener('loadedmetadata', attemptAutoPlay);
       el.removeEventListener('loadeddata', attemptAutoPlay);
       el.removeEventListener('canplay', attemptAutoPlay);
-      observer.disconnect();
+      observer?.disconnect();
       unregisterFeedVideo(post.id, el);
       if (!el.paused) {
         saveVideoProgress(post.id, el.currentTime, true);
@@ -261,7 +386,7 @@ export function MediaPlayer({
         el.pause();
       }
     };
-  }, [post.id, autoPlayOnScroll, isGif, inThread]);
+  }, [post.id, autoPlayOnScroll, isGif, inThread, shouldMountVideo]);
 
   const hasSources = Boolean(post.videoHlsUrl || post.videoUrl);
   if (!hasSources) return null;
@@ -334,66 +459,68 @@ export function MediaPlayer({
       class={`rd-video-shell${inThread ? ' in-thread' : ''}`}
       onClick={inThread ? (e) => e.stopPropagation() : undefined}
     >
-      <div class="rd-video-stage" style={`aspect-ratio: ${stageAspectRatio};`}>
-        <video
-          ref={videoRef}
-          class={inThread ? 'rd-thread-video' : 'rd-card-video'}
-          controls={showControls}
-          playsInline
-          webkit-playsinline="true"
-          muted={effectiveMuted}
-          loop={isGif}
-          preload="metadata"
-          onTouchStart={inThread ? videoTap.onTouchStart : undefined}
-          onTouchMove={inThread ? videoTap.onTouchMove : undefined}
-          onClick={inThread ? videoTap.onClick : undefined}
-          onLoadedMetadata={(e) => {
-            const el = e.currentTarget as HTMLVideoElement;
-            if (Number.isFinite(el.duration)) setDuration(el.duration);
-          }}
-          onPlaying={() => {
-            setIsPaused(false);
-            userPausedRef.current = false;
-            if (!hasFirstFrame) setHasFirstFrame(true);
-          }}
-          onDurationChange={(e) => {
-            const el = e.currentTarget as HTMLVideoElement;
-            if (Number.isFinite(el.duration)) setDuration(el.duration);
-          }}
-          onTimeUpdate={(e) => {
-            const el = e.currentTarget as HTMLVideoElement;
-            setCurrentTime(el.currentTime);
-            if (!hasFirstFrame && el.currentTime > 0.01) {
-              setHasFirstFrame(true);
-            }
-            if (el.currentTime > 0.15) {
-              saveVideoProgress(post.id, el.currentTime, !el.paused && !el.ended);
-            }
-            if (duration === 0 && Number.isFinite(el.duration) && el.duration > 0) {
-              setDuration(el.duration);
-            }
-          }}
-          onPause={() => {
-            setIsPaused(true);
-            if (programmaticPauseRef.current) {
-              programmaticPauseRef.current = false;
-            } else if (showControlsRef.current) {
-              // Only treat native pause as a manual user pause when native controls are visible;
-              // avoids Safari audio-session interruptions poisoning future autoplay.
-              userPausedRef.current = true;
-            }
-          }}
-          onPlay={() => {
-            setIsPaused(false);
-            userPausedRef.current = false;
-          }}
-        >
-          {/* Prefer HLS (.m3u8) first: iOS/iPadOS Safari plays HLS natively WITH audio */}
-          {post.videoHlsUrl && (
-            <source src={post.videoHlsUrl} type="application/vnd.apple.mpegurl" />
-          )}
-          {post.videoUrl && <source src={post.videoUrl} type="video/mp4" />}
-        </video>
+      <div ref={stageRef} class="rd-video-stage" style={`aspect-ratio: ${stageAspectRatio};`}>
+        {shouldMountVideo && (
+          <video
+            ref={videoRef}
+            class={inThread ? 'rd-thread-video' : 'rd-card-video'}
+            controls={showControls}
+            playsInline
+            webkit-playsinline="true"
+            muted={effectiveMuted}
+            loop={isGif}
+            preload="auto"
+            onTouchStart={inThread ? videoTap.onTouchStart : undefined}
+            onTouchMove={inThread ? videoTap.onTouchMove : undefined}
+            onClick={inThread ? videoTap.onClick : undefined}
+            onLoadedMetadata={(e) => {
+              const el = e.currentTarget as HTMLVideoElement;
+              if (Number.isFinite(el.duration)) setDuration(el.duration);
+            }}
+            onPlaying={() => {
+              setIsPaused(false);
+              userPausedRef.current = false;
+              if (!hasFirstFrame) setHasFirstFrame(true);
+            }}
+            onDurationChange={(e) => {
+              const el = e.currentTarget as HTMLVideoElement;
+              if (Number.isFinite(el.duration)) setDuration(el.duration);
+            }}
+            onTimeUpdate={(e) => {
+              const el = e.currentTarget as HTMLVideoElement;
+              setCurrentTime(el.currentTime);
+              if (!hasFirstFrame && el.currentTime > 0.01) {
+                setHasFirstFrame(true);
+              }
+              if (el.currentTime > 0.15) {
+                saveVideoProgress(post.id, el.currentTime, !el.paused && !el.ended);
+              }
+              if (duration === 0 && Number.isFinite(el.duration) && el.duration > 0) {
+                setDuration(el.duration);
+              }
+            }}
+            onPause={() => {
+              setIsPaused(true);
+              if (programmaticPauseRef.current) {
+                programmaticPauseRef.current = false;
+              } else if (showControlsRef.current) {
+                // Only treat native pause as a manual user pause when native controls are visible;
+                // avoids Safari audio-session interruptions poisoning future autoplay.
+                userPausedRef.current = true;
+              }
+            }}
+            onPlay={() => {
+              setIsPaused(false);
+              userPausedRef.current = false;
+            }}
+          >
+            {/* Prefer HLS (.m3u8) first: iOS/iPadOS Safari plays HLS natively WITH audio */}
+            {post.videoHlsUrl && (
+              <source src={post.videoHlsUrl} type="application/vnd.apple.mpegurl" />
+            )}
+            {post.videoUrl && <source src={post.videoUrl} type="video/mp4" />}
+          </video>
+        )}
 
         {post.videoPosterUrl && (
           <img
