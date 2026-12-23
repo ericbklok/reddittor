@@ -33,6 +33,16 @@ export function hasActiveThreadVideo(postId: string): boolean {
   return threadVideos.has(postId);
 }
 
+export function isThreadVideoPlaying(postId: string): boolean {
+  const el = threadVideos.get(postId);
+  return Boolean(el && !el.paused && !el.ended);
+}
+
+export function hasLiveFeedVideo(postId: string): boolean {
+  const el = feedVideos.get(postId);
+  return Boolean(el && el.isConnected);
+}
+
 export function saveVideoProgress(postId: string, time: number, wasPlaying: boolean): void {
   if (!Number.isFinite(time) || time < 0) return;
   if (playbackSnapshots.size >= MAX_SNAPSHOTS && !playbackSnapshots.has(postId)) {

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Post } from '../types';
-import { AUTOPLAY_THRESHOLDS, feedAutoplayCoordinator } from '../utils/autoplayCoordinator';
 import { buildEmbedPlaybackUrl, formatDisplayDomain, type ExternalVideoEmbed } from '../utils/embeds';
 import { OfflineImg } from './OfflineImg';
 
@@ -30,12 +29,12 @@ export function ExternalEmbed({
   onToggleAutoPlay,
 }: ExternalEmbedProps) {
   const stageRef = useRef<HTMLDivElement>(null);
-  const [playing, setPlaying] = useState(Boolean(inThread && autoPlayOnScroll));
-  const [autoStarted, setAutoStarted] = useState(Boolean(inThread && autoPlayOnScroll));
+  // In the right column (inThread), start paused so the left column keeps playing uninterrupted
+  const [playing, setPlaying] = useState(false);
+  const [autoStarted, setAutoStarted] = useState(false);
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const posterUrl = post.mediaUrls[0] || post.thumbnailUrl || embed.thumbnailUrl;
   const domain = formatDisplayDomain(embed.originalUrl, post.domain);
-  const coordId = `feed-embed:${post.id}`;
 
   useEffect(() => {
     if (!playing) {
@@ -44,6 +43,12 @@ export function ExternalEmbed({
   }, [playing]);
 
   useEffect(() => {
+    if (inThread) {
+      setPlaying(false);
+      setAutoStarted(false);
+      return;
+    }
+
     if (!autoPlayOnScroll) {
       if (autoStarted) {
         setPlaying(false);
@@ -52,45 +57,28 @@ export function ExternalEmbed({
       return;
     }
 
-    if (inThread) {
-      setPlaying(true);
-      setAutoStarted(true);
-      return;
-    }
-
     const el = stageRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
 
-    feedAutoplayCoordinator.register({
-      id: coordId,
-      ratio: 0,
-      eligible: true,
-      play: () => {
-        setPlaying(true);
-        setAutoStarted(true);
-      },
-      pause: () => {
-        setPlaying(false);
-        setAutoStarted(false);
-      },
-    });
-
+    // Trigger independently once the video reaches slightly below the center of the screen
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
         if (!entry) return;
-        const ratio = entry.isIntersecting ? entry.intersectionRatio : 0;
-        feedAutoplayCoordinator.updateVisibility(coordId, ratio, true);
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.15) {
+          setPlaying(true);
+          setAutoStarted(true);
+        } else if (!entry.isIntersecting) {
+          setPlaying(false);
+          setAutoStarted(false);
+        }
       },
-      { threshold: AUTOPLAY_THRESHOLDS }
+      { rootMargin: '0px 0px -35% 0px', threshold: [0, 0.15] }
     );
 
     observer.observe(el);
-    return () => {
-      observer.disconnect();
-      feedAutoplayCoordinator.unregister(coordId);
-    };
-  }, [autoPlayOnScroll, inThread, coordId]);
+    return () => observer.disconnect();
+  }, [autoPlayOnScroll, inThread, post.id]);
 
   // iOS Safari requires muted=1 for autoplay without a user gesture; manual taps honor global muteAll
   const iframeSrc = buildEmbedPlaybackUrl(embed, autoStarted ? true : muteAll);
@@ -128,9 +116,6 @@ export function ExternalEmbed({
             class="rd-embed-facade"
             onClick={(e) => {
               e.stopPropagation();
-              if (!inThread) {
-                feedAutoplayCoordinator.claimManualPlay(coordId);
-              }
               setAutoStarted(false);
               setPlaying(true);
             }}
