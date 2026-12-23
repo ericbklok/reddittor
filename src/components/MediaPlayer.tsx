@@ -44,7 +44,10 @@ export function MediaPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const userPausedRef = useRef(false);
   const programmaticPauseRef = useRef(false);
+  const inZoneRef = useRef(false);
   const [showControls, setShowControls] = useState(false);
+  const showControlsRef = useRef(false);
+  showControlsRef.current = showControls;
   const [isPaused, setIsPaused] = useState(true);
   const [hasFirstFrame, setHasFirstFrame] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -73,6 +76,7 @@ export function MediaPlayer({
     el.muted = effectiveMutedRef.current;
     void el.play().catch(() => {
       if (!el.muted) {
+        el.defaultMuted = true;
         el.muted = true;
         void el.play().catch(() => {});
       }
@@ -105,19 +109,31 @@ export function MediaPlayer({
     el.muted = effectiveMuted;
   }, [effectiveMuted]);
 
-  // Register video instance and handle simple scroll-triggered autoplay in the feed.
+  // Register video instance and handle reliable scroll-triggered autoplay in the feed.
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
 
+    // Ensure WebKit/iOS Safari sees both DOM attributes and JS property for inline autoplay
+    el.playsInline = true;
+    el.setAttribute('playsinline', '');
+    el.setAttribute('webkit-playsinline', 'true');
+
     const tryPlay = () => {
+      if (!el.isConnected) return;
       el.muted = effectiveMutedRef.current;
-      void el.play().catch(() => {
-        if (!el.muted) {
-          el.muted = true;
-          void el.play().catch(() => {});
-        }
-      });
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        void playPromise.catch(() => {
+          if (!el.isConnected) return;
+          // iOS Safari blocks unmuted autoplay without a direct tap gesture: fall back to muted play
+          if (!el.muted) {
+            el.defaultMuted = true;
+            el.muted = true;
+            void el.play().catch(() => {});
+          }
+        });
+      }
     };
 
     if (inThread) {
@@ -191,10 +207,22 @@ export function MediaPlayer({
     registerFeedVideo(post.id, el);
 
     if (!autoPlayOnScroll && !isGif) {
+      inZoneRef.current = false;
       return () => {
         unregisterFeedVideo(post.id, el);
       };
     }
+
+    const attemptAutoPlay = () => {
+      if (!inZoneRef.current || userPausedRef.current || isThreadVideoPlaying(post.id)) return;
+      if (el.paused) {
+        tryPlay();
+      }
+    };
+
+    // Retry play if Safari finishes loading HLS/MP4 metadata or frames after scrolling into view
+    el.addEventListener('loadeddata', attemptAutoPlay);
+    el.addEventListener('canplay', attemptAutoPlay);
 
     // Simple trigger zone: top 0% down to ~65% of the screen (slightly lower than center).
     // Starts playing independently regardless of whether other videos are playing.
@@ -203,12 +231,11 @@ export function MediaPlayer({
         const entry = entries[0];
         if (!entry) return;
 
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.15) {
-          if (isThreadVideoPlaying(post.id)) return;
-          if (!userPausedRef.current && el.paused) {
-            tryPlay();
-          }
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.1) {
+          inZoneRef.current = true;
+          attemptAutoPlay();
         } else if (!entry.isIntersecting) {
+          inZoneRef.current = false;
           if (!el.paused) {
             saveVideoProgress(post.id, el.currentTime, true);
             programmaticPauseRef.current = true;
@@ -218,11 +245,14 @@ export function MediaPlayer({
           setShowControls(false);
         }
       },
-      { rootMargin: '0px 0px -35% 0px', threshold: [0, 0.15] }
+      { rootMargin: '0px 0px -35% 0px', threshold: [0, 0.1, 0.25, 0.5] }
     );
 
     observer.observe(el);
     return () => {
+      inZoneRef.current = false;
+      el.removeEventListener('loadeddata', attemptAutoPlay);
+      el.removeEventListener('canplay', attemptAutoPlay);
       observer.disconnect();
       unregisterFeedVideo(post.id, el);
       if (!el.paused) {
@@ -347,7 +377,9 @@ export function MediaPlayer({
             setIsPaused(true);
             if (programmaticPauseRef.current) {
               programmaticPauseRef.current = false;
-            } else {
+            } else if (showControlsRef.current) {
+              // Only treat native pause as a manual user pause when native controls are visible;
+              // avoids Safari audio-session interruptions poisoning future autoplay.
               userPausedRef.current = true;
             }
           }}

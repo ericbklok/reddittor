@@ -65,7 +65,7 @@ export function ExternalEmbed({
       (entries) => {
         const entry = entries[0];
         if (!entry) return;
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.15) {
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.1) {
           setPlaying(true);
           setAutoStarted(true);
         } else if (!entry.isIntersecting) {
@@ -73,7 +73,7 @@ export function ExternalEmbed({
           setAutoStarted(false);
         }
       },
-      { rootMargin: '0px 0px -35% 0px', threshold: [0, 0.15] }
+      { rootMargin: '0px 0px -35% 0px', threshold: [0, 0.1, 0.25, 0.5] }
     );
 
     observer.observe(el);
