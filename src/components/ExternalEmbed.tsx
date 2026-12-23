@@ -32,9 +32,16 @@ export function ExternalEmbed({
   const stageRef = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(Boolean(inThread && autoPlayOnScroll));
   const [autoStarted, setAutoStarted] = useState(Boolean(inThread && autoPlayOnScroll));
+  const [iframeLoaded, setIframeLoaded] = useState(false);
   const posterUrl = post.mediaUrls[0] || post.thumbnailUrl || embed.thumbnailUrl;
   const domain = formatDisplayDomain(embed.originalUrl, post.domain);
   const coordId = `feed-embed:${post.id}`;
+
+  useEffect(() => {
+    if (!playing) {
+      setIframeLoaded(false);
+    }
+  }, [playing]);
 
   useEffect(() => {
     if (!autoPlayOnScroll) {
@@ -95,15 +102,26 @@ export function ExternalEmbed({
     >
       <div ref={stageRef} class={`rd-embed-stage${embed.isVertical ? ' is-vertical' : ''}`}>
         {playing ? (
-          <iframe
-            key={iframeSrc}
-            class="rd-embed-iframe"
-            src={iframeSrc}
-            title={post.title}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-            allowFullScreen
-            referrerPolicy="strict-origin-when-cross-origin"
-          />
+          <>
+            <iframe
+              key={iframeSrc}
+              class="rd-embed-iframe"
+              src={iframeSrc}
+              title={post.title}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+              allowFullScreen
+              referrerPolicy="strict-origin-when-cross-origin"
+              onLoad={() => setIframeLoaded(true)}
+            />
+            {posterUrl && (
+              <OfflineImg
+                class={`rd-video-poster${iframeLoaded ? ' ready' : ''}`}
+                src={posterUrl}
+                preferOffline={offlineMode}
+                alt=""
+              />
+            )}
+          </>
         ) : (
           <button
             type="button"

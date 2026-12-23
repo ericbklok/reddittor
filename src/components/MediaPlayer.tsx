@@ -46,6 +46,7 @@ export function MediaPlayer({
   const programmaticPauseRef = useRef(false);
   const [showControls, setShowControls] = useState(false);
   const [isPaused, setIsPaused] = useState(true);
+  const [hasFirstFrame, setHasFirstFrame] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
 
@@ -71,6 +72,11 @@ export function MediaPlayer({
       setShowControls(false);
     }
   });
+
+  // Reset decoded-frame flag when switching to a different video post
+  useEffect(() => {
+    setHasFirstFrame(false);
+  }, [post.id]);
 
   // Immediately sync muted state on mounted video elements
   useEffect(() => {
@@ -317,7 +323,6 @@ export function MediaPlayer({
         <video
           ref={videoRef}
           class={inThread ? 'rd-thread-video' : 'rd-card-video'}
-          poster={post.videoPosterUrl}
           controls={showControls}
           playsInline
           webkit-playsinline="true"
@@ -331,6 +336,11 @@ export function MediaPlayer({
             const el = e.currentTarget as HTMLVideoElement;
             if (Number.isFinite(el.duration)) setDuration(el.duration);
           }}
+          onPlaying={() => {
+            setIsPaused(false);
+            userPausedRef.current = false;
+            if (!hasFirstFrame) setHasFirstFrame(true);
+          }}
           onDurationChange={(e) => {
             const el = e.currentTarget as HTMLVideoElement;
             if (Number.isFinite(el.duration)) setDuration(el.duration);
@@ -338,6 +348,9 @@ export function MediaPlayer({
           onTimeUpdate={(e) => {
             const el = e.currentTarget as HTMLVideoElement;
             setCurrentTime(el.currentTime);
+            if (!hasFirstFrame && el.currentTime > 0.01) {
+              setHasFirstFrame(true);
+            }
             if (el.currentTime > 0.15) {
               saveVideoProgress(post.id, el.currentTime, !el.paused && !el.ended);
             }
@@ -364,6 +377,16 @@ export function MediaPlayer({
           )}
           {post.videoUrl && <source src={post.videoUrl} type="video/mp4" />}
         </video>
+
+        {post.videoPosterUrl && (
+          <img
+            class={`rd-video-poster${hasFirstFrame ? ' ready' : ''}`}
+            src={post.videoPosterUrl}
+            alt=""
+            aria-hidden="true"
+            decoding="async"
+          />
+        )}
 
         {!showTimeline && !showControls && onToggleAutoPlay && (
           <button

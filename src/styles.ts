@@ -914,6 +914,7 @@ export const APP_STYLES = `
   background: #000;
   overflow: hidden;
   touch-action: pan-y;
+  transform: translateZ(0);
 }
 .rd-video-shell.in-thread .rd-video-stage {
   max-height: 70vh;
@@ -926,7 +927,22 @@ export const APP_STYLES = `
   height: 100%;
   object-fit: contain;
   display: block;
-  background: #000;
+  background: transparent;
+}
+.rd-video-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 160ms ease-out;
+  z-index: 1;
+}
+.rd-video-poster.ready {
+  opacity: 0;
 }
 .rd-video-timeline {
   display: flex;
